@@ -134,6 +134,10 @@
  *
  * 这是**部署事实**而不是硬件事实：换回 115200 只改这一处即可。 */
 #define BOARD_RS232_1_BAUD (9600U) /**< RS232-1 波特率（GZZH 现场要求 9600） */
+/** @brief RS232-0 留给哪个协议（与 `app_pcb_t.name` 比较；该协议未编入时不绑） */
+#define BOARD_RS232_0_PROTO ("iap")
+/** @brief RS232-1 留给哪个协议 */
+#define BOARD_RS232_1_PROTO ("gzzh")
 
 /* ---- 板级组合校验（放在最后：上面几个宏都要已定义）---- */
 

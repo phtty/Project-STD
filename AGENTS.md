@@ -215,6 +215,12 @@ docs/                              命名约定.md（评审契约）、架构说
     否则重放好的画面会被旧记录/兜底文案盖掉（真机现象："上电看到的是上一代协议存的图"）。
     同一块板只允许一个接管者；`p25rls_pic_restore()` 返回 false 时仍走默认流程。
 
+15. **通道不认识协议**：板级通道（如 3833024 的 RS232）要绑定某协议时，**不要**直接
+    `app_dispatch_bind(app_gzzh_pcb(), …)` —— 那就让通道依赖了具体协议，排除该协议会
+    **链接失败**（现场踩过）。正确做法是两侧只报名字：通道 `app_dispatch_offer_ccb(ccb,
+    BOARD_RS232_x_PROTO)`（板级宏写"这路留给谁"），协议 `app_dispatch_register_pcb(&pcb)`
+    登记自己，框架按 `app_pcb_t.name` 配对，顺序无所谓。
+
 ## 7. 测试（host 侧，`make test`）
 
 35 个套件，在 `build/<板>/test/` 生成可执行文件；用 pthread 版 cmsis_os2 + `test/stubs/` 遮蔽真头文件，

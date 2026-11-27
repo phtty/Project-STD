@@ -13,8 +13,12 @@
  * 基类首个成员是 name 而不是 ops：本工程排障主要靠 GDB / 内存转储 / RTT，
  * 拿到未知控制块指针时首字即名字，能立刻认出对象；ops 的位置不影响分派开销。
  *
- * 注册方式：
- *   协议在自己的 sw_app_initcall 里 app_dispatch_bind() 声明承载通道即完成注册；
+ * 注册方式（两种，都只依赖本文件的抽象，任何一方不认识另一方的具体类型）：
+ *   1. **共享通道**：协议在自己的 init 里 app_dispatch_bind() 声明承载通道即完成注册
+ *      （如 `app_dispatch_bind(&s_ldi_pcb, app_udp_ccb())`）；
+ *   2. **板级通道**：通道把控制块 + "这块板给谁用"的名字一起 app_dispatch_offer_ccb()
+ *      交出来，协议用 app_dispatch_register_pcb() 登记自己，由框架按名字配对。
+ *      板级文件因此**不需要 include 任何协议头**，排除某个协议也照样编得过。
  *   通道在自己的模块内静态持有控制块，通过导出的访问器（如 app_udp_ccb()）暴露。
  *   新增通道类型或协议均无需改动本文件。
  */
@@ -214,6 +218,44 @@ extern osThreadId_t g_dispatch_task_handle; /**< 分发任务句柄 */
  *  @param pcb 待绑定的协议控制块；本函数只读它，把它存入 ccb->protos[]
  *  @param[in,out] ccb 目标通道；写入 protos[] 与 proto_cnt */
 void app_dispatch_bind(app_pcb_t *pcb, app_ccb_t *ccb);
+
+/* ================================================================
+ *  板级通道的"交出 + 按名字认领"（SOLID/DIP 的一个接缝）
+ *
+ *  背景：RS232 这类通道只在某块板上存在，而"这块板把哪一路给哪个协议"是**板级
+ *  事实**。若让板级通道文件直接 `app_dispatch_bind(app_gzzh_pcb(), ...)`，就等于
+ *  通道依赖了具体协议 —— 排除该协议时链接直接失败，也违反依赖倒置。
+ *
+ *  所以两边都不提对方的名字：
+ *    · 通道侧：`app_dispatch_offer_ccb(app_rs232_1_ccb(), BOARD_RS232_1_PROTO)`
+ *      —— 只说"我这路是留给叫这个名字的协议的"；
+ *    · 协议侧：`app_dispatch_register_pcb(&s_gzzh_pcb)`
+ *      —— 只说"我叫 gzzh，可以把我绑到留给我的通道上"。
+ *  框架按 `app_pcb_t.name` 配对，**两边的先后顺序无所谓**（先交出的通道会被记账，
+ *  等协议登记时补绑；反之当场绑上）。任一方不存在时：不绑、不崩、不产生链接依赖。
+ * ================================================================ */
+
+/** @brief 可被板级通道认领的协议数上限 */
+#define APP_DISPATCH_PCB_MAX (12U)
+/** @brief "先交出、后登记"时暂存的通道通告数上限 */
+#define APP_DISPATCH_OFFER_MAX (4U)
+
+/** @brief 协议登记自己，供板级通道按名字认领（每协议一次，幂等）
+ *
+ *  只登记名字，不绑定任何通道；真正的绑定由 `app_dispatch_offer_ccb()` 配对完成。
+ *  须在对应通道任务开始收包前调用（与 `app_dispatch_bind` 同一约束）。
+ *  @param pcb 协议控制块（读取其 name）
+ *  @return true = 已登记（含重复登记）；false = 参数非法或登记表已满 */
+bool app_dispatch_register_pcb(app_pcb_t *pcb);
+
+/** @brief 把板级通道交出来，交给"名字匹配的协议"
+ *
+ *  立即配对成功则当场 `app_dispatch_bind`；暂时没有同名协议则记账（上限
+ *  `APP_DISPATCH_OFFER_MAX`），等它 `app_dispatch_register_pcb()` 时补绑。
+ *  @param[in,out] ccb 待分配的通道
+ *  @param proto_name 本通道留给的协议名（与 `app_pcb_t.name` 比较；须为静态字符串）
+ *  @return true = 已绑定或已记账；false = 参数非法 / 通告表已满 */
+bool app_dispatch_offer_ccb(app_ccb_t *ccb, const char *proto_name);
 
 /** @brief 通道接收入口：写入本通道各协议的缓冲区并唤醒分发任务
  *  @param ccb 本帧来源通道；本函数读取其 protos[]，写入的是各协议的缓冲区

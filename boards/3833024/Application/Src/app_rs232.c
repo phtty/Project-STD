@@ -12,8 +12,6 @@
 
 #include "app_rs232.h"
 #include "initcall.h"
-#include "app_iap.h"
-#include "app_gzzh.h"
 #include "app_dispatch.h"
 #include "board.h" /* BOARD_RS232_1_BAUD */
 
@@ -169,26 +167,26 @@ osThreadId_t app_rs232_1_start(void)
  * 对照：RS485 的 app_rs485_start() 仍由 app_boot.c 直接调用 —— 它在两块板上
  * 都有（app_rs485.c 是共享通道），不属于板级差异。
  *
- * 同层顺序说明：本函数与 _iap_module_init 同在 sw_post(4)，而两者先后取决于链接
- * 顺序（实测本函数排在前）。这里恰好安全，但**不是**因为顺序对：本函数只负责
- * 建任务，而 _rs232_task 是 Normal 优先级、_init_task 是 High，新建的下级任务不会
- * 抢占 _init_task，因此整个 initcall_run_sw（含 _iap_module_init 的 app_dispatch_bind）
- * 必定先跑完，_rs232_task 才可能首次执行。换优先级时这个前提会失效。
+ * 绑定顺序：本函数只把通道**交出去**（offer），协议在自己初始化时登记名字，
+ * 框架配对 —— 两边谁先谁后都行（先交的通道会记账，等协议登记时补绑，见
+ * app_dispatch.h）。所以这里既不引用任何协议符号，也不依赖链接顺序。
  *
- * GZZH 的模块初始化在 sw_app(3)，**早于**本函数所在的 sw_post(4) ——
- * 跨层顺序是确定的，取 `app_gzzh_pcb()` 绑定不依赖链接顺序。 */
+ * 为什么用 sw_post(4)：让 app_dispatch_init（sw_app=3）先建好框架，通道任务
+ * 再往里投帧。本函数只建任务、不阻塞；_rs232_task 是 Normal 优先级、而
+ * _init_task 是 High，新任务不会抢占它，所以 initcall_run_sw 一定跑完。 */
 static void _rs232_channels_start(void)
 {
-    /* RS232-0 承载 IAP 协议。绑定点放在这里而不是 app_iap.c：
-       RS232 只有 3833024 有，让共享的 IAP 文件认识它等于让共享文件认识某一块板。 */
-    app_dispatch_bind(app_iap_pcb(), app_rs232_0_ccb());
+    /* 本文件只管通道，**不认识任何具体协议**：把两路交出去，并说明"这路留给谁"
+       （板级事实见 board.h 的 BOARD_RS232_x_PROTO）。协议在自己初始化时登记名字，
+       由 app_dispatch 配对；某个协议没编进构建时，这里只是少一条配对 —— 照样编得过。 */
+    (void)app_dispatch_offer_ccb(app_rs232_0_ccb(), BOARD_RS232_0_PROTO);
+    (void)app_dispatch_offer_ccb(app_rs232_1_ccb(), BOARD_RS232_1_PROTO);
 
-    /* RS232-1 改作 GZZH 现场口：**不再绑 IAP**，并按协议要求降到 9600 8N1。
+    /* RS232-1 按现场要求降到 9600 8N1（BOARD_RS232_1_BAUD）。
        改波特率必须在通道任务开始收之前 —— 重配会把外设复位一次，接收若已在跑
        就会静默断掉（见 pl_uart_set_baud 的说明）。此刻任务刚建、还没排到，
        而本函数跑在 _init_task（High）里，因此这个顺序是确定的。 */
     (void)pl_uart_set_baud(pl_uart_get_handle(PL_UART6), BOARD_RS232_1_BAUD);
-    app_dispatch_bind(app_gzzh_pcb(), app_rs232_1_ccb());
 
     app_rs232_start();
     app_rs232_1_start();

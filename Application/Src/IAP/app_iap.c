@@ -109,10 +109,12 @@ app_pcb_t *app_iap_pcb(void)
     s_iap_msg_queue = osMessageQueueNew(2, IAP_MSG_SIZE, &s_iap_queue_attr);
     s_iap_pcb.queue = s_iap_msg_queue;
 
-    /* 绑定两块板都有的通道。板级特有的通道（如 3833024 的两路 RS232）不在这里绑：
-       由各板的板级文件调 app_iap_pcb() 自行绑定，否则共享文件要认识每块板的外设。 */
+    /* 绑定两块板都有的通道。板级特有的通道（如 3833024 的 RS232）不在这里直接绑：
+       本文件登记名字，板级通道用 app_dispatch_offer_ccb() 说明"这路留给 iap"，
+       由框架配对 —— 双方都不需要认识对方的具体符号。 */
     app_dispatch_bind(&s_iap_pcb, app_rs485_ccb());
     app_dispatch_bind(&s_iap_pcb, app_udp_ccb());
+    (void)app_dispatch_register_pcb(&s_iap_pcb);
 
     /* 注册 IP 变更监听：任何协议改 IP 都触发 IAP 记录的镜像同步 */
     pl_net_register_ip_listener(_iap_ip_change_cb);

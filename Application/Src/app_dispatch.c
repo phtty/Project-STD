@@ -124,6 +124,84 @@ void app_dispatch_bind(app_pcb_t *pcb, app_ccb_t *ccb)
 }
 
 /* ================================================================
+ *  板级通道：交出 + 按名字认领（见 app_dispatch.h 的说明）
+ *
+ *  两张小表而已，但把"通道 → 具体协议"的链接依赖拆掉了：板级文件只报名字，
+ *  协议只登记名字，双方在运行期配对。任一方没编进构建时，这里只是少一条配对。
+ * ================================================================ */
+
+static app_pcb_t *s_pcb_registry[APP_DISPATCH_PCB_MAX];
+static uint8_t    s_pcb_registry_cnt;
+
+typedef struct {
+    app_ccb_t  *ccb;
+    const char *proto_name; /**< 静态字符串（板级宏），随通道对象同寿命 */
+} app_dispatch_offer_t;
+
+static app_dispatch_offer_t s_offers[APP_DISPATCH_OFFER_MAX];
+static uint8_t              s_offer_cnt;
+
+/** @brief 把某个待分配通道绑给指定协议（重复绑定由 app_dispatch_bind 忽略） */
+static void _bind_named(app_ccb_t *ccb, app_pcb_t *pcb)
+{
+    app_dispatch_bind(pcb, ccb);
+}
+
+bool app_dispatch_register_pcb(app_pcb_t *pcb)
+{
+    if (pcb == nullptr || pcb->name == nullptr) return false;
+
+    for (uint8_t i = 0; i < s_pcb_registry_cnt; i++)
+        if (s_pcb_registry[i] == pcb) return true; /* 幂等 */
+
+    if (s_pcb_registry_cnt >= APP_DISPATCH_PCB_MAX) {
+        printf("[disp] 协议登记表已满（%u），%s 无法被板级通道认领\n",
+               (unsigned)APP_DISPATCH_PCB_MAX, pcb->name);
+        return false;
+    }
+    s_pcb_registry[s_pcb_registry_cnt++] = pcb;
+
+    /* 补绑"先交出、后登记"的通道（从后往前删，避免下标失效） */
+    for (uint8_t i = s_offer_cnt; i > 0; i--) {
+        app_dispatch_offer_t *o = &s_offers[i - 1U];
+        if (o->ccb == nullptr || o->proto_name == nullptr) continue;
+        if (strcmp(o->proto_name, pcb->name) != 0) continue;
+
+        _bind_named(o->ccb, pcb);
+        for (uint8_t k = (uint8_t)(i - 1U); k + 1U < s_offer_cnt; k++)
+            s_offers[k] = s_offers[k + 1U];
+        s_offer_cnt--;
+    }
+    return true;
+}
+
+bool app_dispatch_offer_ccb(app_ccb_t *ccb, const char *proto_name)
+{
+    if (ccb == nullptr || proto_name == nullptr) return false;
+
+    /* 已有同名协议：当场绑上 */
+    for (uint8_t i = 0; i < s_pcb_registry_cnt; i++) {
+        app_pcb_t *p = s_pcb_registry[i];
+        if (p != nullptr && p->name != nullptr && strcmp(p->name, proto_name) == 0) {
+            _bind_named(ccb, p);
+            return true;
+        }
+    }
+
+    /* 还没有：记账等它登记（重复通告同一通道则忽略） */
+    for (uint8_t i = 0; i < s_offer_cnt; i++)
+        if (s_offers[i].ccb == ccb) return true;
+
+    if (s_offer_cnt >= APP_DISPATCH_OFFER_MAX) {
+        printf("[disp] 通道 %s 的通告表已满（%u），%s 未绑定\n", ccb->name,
+               (unsigned)APP_DISPATCH_OFFER_MAX, proto_name);
+        return false;
+    }
+    s_offers[s_offer_cnt++] = (app_dispatch_offer_t){.ccb = ccb, .proto_name = proto_name};
+    return true;
+}
+
+/* ================================================================
  *  调度系统初始化 — sw_app_initcall，RTOS 后自动调用
  * ================================================================ */
 

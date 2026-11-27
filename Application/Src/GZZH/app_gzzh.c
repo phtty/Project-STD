@@ -222,6 +222,10 @@ app_pcb_t *app_gzzh_pcb(void)
 
     app_dispatch_bind(&s_gzzh_pcb, app_udp_ccb());
 
+    /* 板级通道（3833024 的 RS232-1）按名字认领：本文件**不引用**那块板的通道符号，
+     * 换板/排除本协议都不影响对方编译（见 app_dispatch.h 的说明）。 */
+    (void)app_dispatch_register_pcb(&s_gzzh_pcb);
+
     s_gzzh_task_handle = pl_task_new(app_gzzh_task, nullptr, &s_gzzh_task_attr);
 }
 sw_app_initcall(_gzzh_module_init);

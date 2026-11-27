@@ -448,6 +448,49 @@ static void test_bind_idempotent(void)
     CHECK(s_chan_a.proto_cnt == 1);
 }
 
+/** @brief 板级通道"交出 + 按名字认领" —— 通道不认识协议，两侧先后顺序任意
+ *
+ *  这条缝守的是**编译期依赖**：板级通道文件若直接写
+ *  `app_dispatch_bind(app_gzzh_pcb(), ...)`，排除该协议就会链接失败（现场真踩过）。
+ *  现在通道只交出"这路留给叫 X 的协议"，协议只登记"我叫 X"，任一方没编进来时
+ *  只是少一条配对。这里验运行期配对语义；"排除协议仍能编过"由构建验证。
+ */
+static void test_bind_by_name(void)
+{
+    TEST_BEGIN("板级通道按名字认领：两种顺序都能绑上，名字不匹配则留空");
+
+    static app_pcb_t named_a = {.name = "named_a"};
+    static app_pcb_t named_b = {.name = "named_b"};
+    app_ccb_t ch1 = {.name = "named_ch1", .ops = &s_chan_ops};
+    app_ccb_t ch2 = {.name = "named_ch2", .ops = &s_chan_ops};
+    app_ccb_t ch3 = {.name = "named_ch3", .ops = &s_chan_ops};
+
+    /* ① 先登记、后交出：当场绑上 */
+    CHECK(app_dispatch_register_pcb(&named_a));
+    CHECK(app_dispatch_offer_ccb(&ch1, "named_a"));
+    CHECK(ch1.proto_cnt == 1 && ch1.protos[0] == &named_a);
+
+    /* ② 先交出、后登记：先记账，登记时补绑 */
+    CHECK(app_dispatch_offer_ccb(&ch2, "named_b"));
+    CHECK_MSG(ch2.proto_cnt == 0, "还没登记就绑上了");
+    CHECK(app_dispatch_register_pcb(&named_b));
+    CHECK(ch2.proto_cnt == 1 && ch2.protos[0] == &named_b);
+
+    /* ③ 名字没人认领：不绑、不崩（通道照常可用） */
+    CHECK(app_dispatch_offer_ccb(&ch3, "no_such_proto"));
+    CHECK(ch3.proto_cnt == 0);
+
+    /* ④ 幂等：重复登记 / 重复交出都不产生重复条目 */
+    CHECK(app_dispatch_register_pcb(&named_a));
+    CHECK(app_dispatch_offer_ccb(&ch1, "named_a"));
+    CHECK(ch1.proto_cnt == 1);
+
+    /* ⑤ 参数非法一律 false，不往表里塞垃圾 */
+    CHECK(!app_dispatch_register_pcb(nullptr));
+    CHECK(!app_dispatch_offer_ccb(nullptr, "named_a"));
+    CHECK(!app_dispatch_offer_ccb(&ch1, nullptr));
+}
+
 static int s_listener_calls;
 
 static void rx_listener(const char *proto, uint32_t cmd)
@@ -711,6 +754,7 @@ int main(void)
     test_two_protocols_one_channel();
     test_channel_isolation();
     test_bind_idempotent();
+    test_bind_by_name();
     test_rx_listener();
     test_ccb_send();
     test_aux_propagation();
