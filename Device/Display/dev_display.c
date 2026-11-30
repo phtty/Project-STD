@@ -33,7 +33,7 @@ static osThreadId_t s_scan_task_id;
  * 不必再上逻辑分析仪。 */
 static volatile uint32_t s_scan_max_gap_ms;
 static volatile uint32_t s_scan_overruns;
-static uint32_t          s_scan_last_tick;
+static uint32_t s_scan_last_tick;
 
 static dev_display_t *s_active_display;
 
@@ -113,15 +113,7 @@ static void _scan_task(void *arg)
             s_scan_last_tick = now;
         }
 
-        /* 脏标记 → 预计算（off critical path）
-         *
-         * **只能在帧首做**（`s_scan_line == 0`）：`prepare` 重建的是**整屏**的扫描表
-         * （P10 是 [扫行][时序步][端口] 三维表），而扫描是**逐行**输出的 ——
-         * 在行间做，前一行用旧表、后一行用新表，屏上就是**一帧撕裂**（新旧各半）。
-         * 现场表现：切换内容时屏幕"抖一下"，且抖的那一帧只出现在某些次更新上
-         * （取决于更新落在这个 5ms 窗口里的哪一段），很难复现。
-         * 挪到帧首之后，一帧要么全是旧的、要么全是新的；代价是更新最多晚一帧
-         * （P10 一帧 10ms），肉眼看不出来。 */
+        /* 脏标记 → 预计算（off critical path）*/
         if (dev->dirty && s_scan_line == 0) {
             dev->dirty = false;
             if (dev->ops->prepare) {
@@ -167,8 +159,10 @@ void dev_display_set_pixel(dev_display_t *dev, uint16_t x, uint16_t y, dev_displ
 {
     if (!dev || x >= dev->screen_rows || y >= dev->screen_cols) return;
     dev->pixel_map[y * dev->screen_rows + x] = (uint8_t)color;
-    if (!dev->dirty_hold) dev->dirty = true;
-    else dev->frame_touched = true;
+    if (!dev->dirty_hold)
+        dev->dirty = true;
+    else
+        dev->frame_touched = true;
 }
 
 /* ---- 多步绘制当成一帧（见 dev_display.h 的说明）---- */
@@ -194,7 +188,8 @@ void dev_display_frame_end(dev_display_t *dev)
 
 void dev_display_set_brightness(dev_display_t *dev, uint8_t level)
 {
-    if (level > 7) level = 7;
+    if (level > 7)
+        level = 7;
     dev->light_level = level;
 }
 
@@ -215,8 +210,10 @@ void dev_display_fill(dev_display_t *dev, uint16_t x, uint16_t y, uint16_t w, ui
 
     for (uint16_t row = 0; row < h; row++)
         memset(&dev->pixel_map[(y + row) * dev->screen_rows + x], (uint8_t)color, w);
-    if (!dev->dirty_hold) dev->dirty = true;
-    else dev->frame_touched = true;
+    if (!dev->dirty_hold)
+        dev->dirty = true;
+    else
+        dev->frame_touched = true;
 }
 
 void dev_display_draw_bitmap(dev_display_t *dev, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint8_t *bitmap, dev_display_color_t color)
@@ -240,8 +237,10 @@ void dev_display_draw_bitmap(dev_display_t *dev, uint16_t x, uint16_t y, uint16_
                 dev->pixel_map[(y + row) * dev->screen_rows + (x + col)] = (uint8_t)color;
         }
     }
-    if (!dev->dirty_hold) dev->dirty = true;
-    else dev->frame_touched = true;
+    if (!dev->dirty_hold)
+        dev->dirty = true;
+    else
+        dev->frame_touched = true;
 }
 
 /* ---- TIM 周期回调（通过 pl_tim_register_period_fn 注册到 Platform 层）---- */

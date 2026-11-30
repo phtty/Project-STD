@@ -41,17 +41,12 @@
 /* 非级联直通屏: 每模组独占接口, 通道数 = 模组总数 × 每模组通道数
    (级联屏公式 modules_per_col × channels_per_module 不适用) */
 #define P10_TOTAL_CHANNELS   (P10_MODULES_PER_ROW * P10_MODULES_PER_COL * P10_CHANNELS_PER_MODULE) /* 2×5×5 = 50 */
-#define P10_CHANNEL_PIXELS   (P10_MODULE_PIXEL_ROW * P10_SCAN_LINES)                           /* 每通道像素 224 = 112 × 2 扫行 */
-#define P10_SCAN_LINE_PIXELS (P10_CHANNEL_PIXELS / P10_SCAN_LINES)                             /* 112 */
-#define P10_TIMING_STEPS     (P10_SCAN_LINE_PIXELS * 3)                                    /* 336: 每像素 R/G/B 各一步 */
-#define P10_USED_PORT_COUNT  (7U)                                                      /* PA..PG */
+#define P10_CHANNEL_PIXELS   (P10_MODULE_PIXEL_ROW * P10_SCAN_LINES)                               /* 每通道像素 224 = 112 × 2 扫行 */
+#define P10_SCAN_LINE_PIXELS (P10_CHANNEL_PIXELS / P10_SCAN_LINES)                                 /* 112 */
+#define P10_TIMING_STEPS     (P10_SCAN_LINE_PIXELS * 3)                                            /* 336: 每像素 R/G/B 各一步 */
+#define P10_USED_PORT_COUNT  (7U)                                                                  /* PA..PG */
 
-/* 原先这里有一条与 dev_display.h 的 DEV_DISPLAY_SCREEN_ROWS/COLS 的交叉校验。
-   那两个宏已从共享头移除：一块板上可以接多种模组，共享头里放一个编译期几何
-   不成立。几何改为运行期从 dev_display_t 读（本文件第 140~151 行从上面这些宏
-   填入，宏仍是唯一真源），跨模块的一致性由 _render_init 的运行期校验兜底。 */
-
-/* ---- 端口索引（与 B 工程 port_index 一致） ---- */
+/* ---- 端口索引 ---- */
 enum {
     PA_IDX = 0,
     PB_IDX,
@@ -67,7 +62,7 @@ typedef struct {
     uint16_t pin;
 } channel_info_t;
 
-/* ---- 通道映射（B 工程 display.c 生效版本, 升序, 50 通道） ---- */
+/* ---- 通道映射（升序, 50 通道） ---- */
 static const channel_info_t s_channel_map[P10_TOTAL_CHANNELS] = {
     // 模组第1排右
     {PF_IDX, LED_CH6_Pin},
@@ -154,20 +149,20 @@ typedef struct {
    此处按直通屏物理结构直接赋值。 */
 static dev_display_module_t s_p10_dev = {
     .base = {
-        .ops                  = nullptr,               /* 由 dev_display_init 设置 */
-        .module_rows          = P10_MODULE_PIXEL_ROW,      /* 112: 模组长轴 (屏宽方向) */
-        .module_cols          = P10_MODULE_PIXEL_COL,      /* 10: 模组短轴 (屏高方向) */
-        .channels_per_module  = P10_CHANNELS_PER_MODULE,   /* 5 */
-        .modules_per_row      = P10_MODULES_PER_ROW,       /* 2: 左模组 + 右模组 */
-        .modules_per_col      = P10_MODULES_PER_COL,       /* 5: 排数 */
-        .scan_lines           = P10_SCAN_LINES,            /* 2: 1/2 扫描 */
-        .supported_color_mask = DEV_DISPLAY_COLOR_ALL, /* P10 全彩：8 色全支持 */
-        .screen_rows          = P10_SCREEN_ROWS,           /* 224: 屏宽 */
-        .screen_cols          = P10_SCREEN_COLS,           /* 50: 屏高 */
-        .total_channels       = P10_TOTAL_CHANNELS,        /* 50: 模组总数 × 每模组通道数 */
-        .channel_pixels       = P10_CHANNEL_PIXELS,        /* 224: 每通道像素 (含 2 扫行) */
-        .scan_line_pixels     = P10_SCAN_LINE_PIXELS,      /* 112 */
-        .buffer_size          = P10_BUFFER_SIZE,           /* 11200 */
+        .ops                  = nullptr,                 /* 由 dev_display_init 设置 */
+        .module_rows          = P10_MODULE_PIXEL_ROW,    /* 112: 模组长轴 (屏宽方向) */
+        .module_cols          = P10_MODULE_PIXEL_COL,    /* 10: 模组短轴 (屏高方向) */
+        .channels_per_module  = P10_CHANNELS_PER_MODULE, /* 5 */
+        .modules_per_row      = P10_MODULES_PER_ROW,     /* 2: 左模组 + 右模组 */
+        .modules_per_col      = P10_MODULES_PER_COL,     /* 5: 排数 */
+        .scan_lines           = P10_SCAN_LINES,          /* 2: 1/2 扫描 */
+        .supported_color_mask = DEV_DISPLAY_COLOR_ALL,   /* P10 全彩：8 色全支持 */
+        .screen_rows          = P10_SCREEN_ROWS,         /* 224: 屏宽 */
+        .screen_cols          = P10_SCREEN_COLS,         /* 50: 屏高 */
+        .total_channels       = P10_TOTAL_CHANNELS,      /* 50: 模组总数 × 每模组通道数 */
+        .channel_pixels       = P10_CHANNEL_PIXELS,      /* 224: 每通道像素 (含 2 扫行) */
+        .scan_line_pixels     = P10_SCAN_LINE_PIXELS,    /* 112 */
+        .buffer_size          = P10_BUFFER_SIZE,         /* 11200 */
         .pixel_map            = s_pixel_map,
         .hub75_buff           = s_hub75_buff,
         .light_level          = 7,

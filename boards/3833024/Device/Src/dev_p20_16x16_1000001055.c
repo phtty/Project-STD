@@ -12,20 +12,20 @@
  *  P20 模组参数
  * ================================================================ */
 
-#define P20_MODULE_ROWS         (2U)  /* 每行模块数 */
-#define P20_MODULE_COLS         (1U)  /* 每列模块数 */
+#define P20_MODULE_ROWS         (8U)  /* 每行模块数 */
+#define P20_MODULE_COLS         (2U)  /* 每列模块数 */
 #define P20_MODULE_PIXEL_ROW    (16U) /* 单模块每行像素数 */
 #define P20_MODULE_PIXEL_COL    (16U) /* 单模块每列像素数 */
 #define P20_CHANNELS_PER_MODULE (2U)  /* 每模块通道数（R1G1B1 + R2G2B2） */
 #define P20_SCAN_LINES          (1U)  /* 静态扫描 */
 
 /* ---- 派生参数（由模组参数计算，勿手动修改） ---- */
-#define P20_SCREEN_ROWS    (P20_MODULE_ROWS * P20_MODULE_PIXEL_ROW)                                          /* 16 */
-#define P20_SCREEN_COLS    (P20_MODULE_COLS * P20_MODULE_PIXEL_COL)                                          /* 16 */
-#define P20_BUFFER_SIZE    (P20_SCREEN_ROWS * P20_SCREEN_COLS)                                               /* 256 */
-#define P20_TOTAL_CHANNELS (P20_MODULE_COLS * P20_CHANNELS_PER_MODULE)                                       /* 4 */
+#define P20_SCREEN_ROWS    (P20_MODULE_ROWS * P20_MODULE_PIXEL_ROW)                                                  /* 16 */
+#define P20_SCREEN_COLS    (P20_MODULE_COLS * P20_MODULE_PIXEL_COL)                                                  /* 16 */
+#define P20_BUFFER_SIZE    (P20_SCREEN_ROWS * P20_SCREEN_COLS)                                                       /* 256 */
+#define P20_TOTAL_CHANNELS (P20_MODULE_COLS * P20_CHANNELS_PER_MODULE)                                               /* 4 */
 #define P20_CHANNEL_PIXELS (P20_MODULE_PIXEL_ROW * P20_MODULE_PIXEL_COL * P20_MODULE_ROWS / P20_CHANNELS_PER_MODULE) /* 64 */
-#define P20_SCAN_LINE_PX   (P20_CHANNEL_PIXELS / P20_SCAN_LINES)                                             /* 64 */
+#define P20_SCAN_LINE_PX   (P20_CHANNEL_PIXELS / P20_SCAN_LINES)                                                     /* 64 */
 
 /* ================================================================
  *  hub75_buff 布局
@@ -45,9 +45,9 @@
  * 由 HUB75 驱动芯片的数据输入格式决定。
  * ================================================================ */
 
-#define P20_GROUP_SIZE        (16U)                                // 每组的像素个数
+#define P20_GROUP_SIZE        (16U)                                        // 每组的像素个数
 #define P20_GROUP_PER_ROW     (P20_MODULE_ROWS * P20_MODULE_PIXEL_ROW / 4) // 单行组数
-#define P20_GROUP_PER_CHANNEL (P20_GROUP_PER_ROW * 4)                  // 单通道组数
+#define P20_GROUP_PER_CHANNEL (P20_GROUP_PER_ROW * 4)                      // 单通道组数
 
 /* ---- BSRR 预计算查表 ---- */
 typedef struct {
