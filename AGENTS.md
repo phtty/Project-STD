@@ -31,7 +31,7 @@ STM32F407ZGTx（Cortex-M4F @168MHz，1MB Flash / 128KB SRAM / 64KB CCMRAM）**�
 C23，FreeRTOS v10.3.1 + CMSIS-RTOS V2，LwIP，`arm-none-eabi-gcc`。
 
 业务：**车道诱导屏 / VMS 情报板控制器** —— HUB75 LED 屏驱动 + 多协议通信
-（RS485 / RS232 / 以太网上的 IAP、LDI、RLS、CDSTD、AH）+ **多控制卡级联显示**。
+（RS485 / RS232 / 以太网上的 IAP、LDI、RLS、CDSTD、CDSP、AH）+ **多控制卡级联显示**。
 
 两块硬件（`boards/`）：
 
@@ -64,7 +64,7 @@ make -j$(nproc) CONFIG=Release   # 另一套输出目录（CFLAGS 恒为 -Og -g�
 make -j$(nproc) TOOLCHAIN=clang  # 仅换编译器（链接仍走 arm-none-eabi-gcc）
 make clean                       # 删 build/<板>/<配置> 与 build/<板>/test（保留 compile_commands.json 再放回）
 
-make test                        # host 侧 35 个套件（见 §7）；第一条自动跑结构规则闸
+make test                        # host 侧 36 个套件（见 §7）；第一条自动跑结构规则闸
 make BOARD=5006048 test
 make lint                        # 只跑结构规则闸（秒级；规范见 docs/测试约定.md）
 make mutate MUT_ARGS="--suite test_cdstd --fail-on-alive"   # 变异闸（要求基线是绿的）
@@ -125,7 +125,7 @@ Application/{Inc,Src}/              业务层（app_*）
 ├── Render/     app_render.*（字库渲染引擎）+ app_screen.*（整屏门面）
 │               └ app_screen_canvas.c / _status.c / _brightness.c（同模块的按职责拆分 TU）
 ├── BIST/       app_test.*（硬件冒烟用例）、app_factory_test.*（出厂检测模式）、app_diag.c（运行时健康诊断）
-├── IAP/ LDI/ RLS/ P25RLS/ CASC/ CDSTD/ AH/ GZZH/ 八个协议（各有自己的目录；AH = AH/MQTT + AH/TCP）
+├── IAP/ LDI/ RLS/ P25RLS/ CASC/ CDSTD/ CDSP/ AH/ GZZH/ 九个协议（各有自己的目录；AH = AH/MQTT + AH/TCP）
 ├── Channel/    UDP / TCP server / TCP client / MQTT / RS485 传输通道
 └── 根          app_boot.c（RTOS 编排）、app_dispatch.c（分发引擎）、app_cfg_sched.c、app_key.c、app_light_sensor.c
 Device/                            设备层（dev_*）。**源按类别分目录** Display/ IO/ Network/ Storage/，
@@ -223,7 +223,7 @@ docs/                              命名约定.md（评审契约）、架构说
 
 ## 7. 测试（host 侧，`make test`）
 
-35 个套件，在 `build/<板>/test/` 生成可执行文件；用 pthread 版 cmsis_os2 + `test/stubs/` 遮蔽真头文件，
+36 个套件，在 `build/<板>/test/` 生成可执行文件；用 pthread 版 cmsis_os2 + `test/stubs/` 遮蔽真头文件，
 带 ASan/UBSan。**它们跑在宿主机上，不碰硬件**：
 
 | 套件 | 覆盖 |
@@ -255,7 +255,8 @@ docs/                              命名约定.md（评审契约）、架构说
 | `test_p25rls` | P25RLS（P25 可变信息板）命令层：7 条命令逐条可达、`SV` 亮度 0~31→1~7 与 255 恢复/位图 576B 进槽/先存后显示、`FS` 三色与越界丢弃、`HZ` 顶格宋体 GBK 与点阵 0/1/2→16/24/32、`SC` 应答 21B 逐字节（长度域大端 + BCC 覆盖 18B + 运行态地址）、`IP` 端口沿用记录。帧探测在 `test_probes` |
 | `test_p25rls_pic` | P25RLS 图片槽：记录布局契约（`p25_pic` v1 / 1730B）、空/损坏/长度不符的加载回落、落盘量是整条记录、红/绿双平面 → 三遍掩码（红独有/绿独有/黄）逐字节正确且互不相交、上电重放门禁 |
 | `test_fold` | 折叠屏模式判定（几何门禁 / E9 / E9+EA）、`app_fold_split_lines` 切分、变体1 E9 两行各限半屏（FLAT 与暂态变体2） |
-| `test_cdstd` | CDSTD 协议：探针四态 / 整帧等待 / CRC→FAKE / 与 LDI 同一 FFFF 帧头互不毒化、队列取帧与命令分派；命令层 A0 屏开关、A1 文字、A2 亮度、A3 全屏填充、A4 固化显示、A5/A6 IP（A7/A8 仍空壳） |
+| `test_cdstd` | CDSTD 协议：探针四态 / 整帧等待 / CRC→FAKE / 与 LDI 同一 FFFF 帧头互不毒化、队列取帧与命令分派；命令层 A0 屏开关、A1 文字、A2 亮度、A3 全屏填充、A4 固化显示、A5/A6 IP、A7 图片、A8 全屏固化 |
+| `test_cdsp` | CDSP（485 精简版 CDSTD，仅 A7/A8）：探针四态 / 非 A7-A8 整帧 SKIP（B7 不再回灌成命令）、A7/A8 半屏门禁（按切分表矩形的 y 判上/下半，主卡可在任意格）、位图与颜色越界、B7 单应答逐字节、A8 无应答且落盘、单卡上下半几何、任务只绑 RS485；**套件不提供画布桩**——"不写画布"是编译/链接级守门 |
 | `test_ah` | AH 纯函数：hex 编码、主题前缀（站8/道2/型2/号2）、Client ID、20 字符通知号（时间/计数回卷） |
 | `test_ah_cfg` | AH 参数配置：默认值来源（IAP 镜像/netif）、校验矩阵、`ah_cfg` v1 记录加载/保存、无效记录与 IO_ERR 回落 |
 | `test_ah_tcp` | AH/TCP 参数口：探针四态（WAIT/FAKE/SKIP/READY）、0AH 字段合并/校验/落盘/RTC/静默丢弃、0BH 采集应答（31H/32H 模块长度） |

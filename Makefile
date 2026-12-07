@@ -58,6 +58,7 @@ INC_DIRS = \
 	-I Application/Inc/Render \
 	-I Application/Inc/BIST \
 	-I Application/Inc/CDSTD \
+	-I Application/Inc/CDSP \
 	-I Application/Inc/GZZH \
 	-I Application/Inc/P25RLS \
 	-I Device/Inc \
@@ -348,6 +349,8 @@ SRC_APPLICATION = \
 	Application/Src/CDSTD/app_cdstd.c \
 	Application/Src/CDSTD/app_cdstd_cmd.c \
 	Application/Src/CDSTD/app_cdstd_cfg.c \
+	Application/Src/CDSP/app_cdsp.c \
+	Application/Src/CDSP/app_cdsp_cmd.c \
 	Application/Src/AH/app_ah.c \
 	Application/Src/AH/app_ah_cfg.c \
 	Application/Src/AH/app_ah_tcp.c \
@@ -474,6 +477,7 @@ TEST_INC     = \
 	-I Application/Inc/Render \
 	-I Application/Inc/BIST \
 	-I Application/Inc/CDSTD \
+	-I Application/Inc/CDSP \
 	-I Application/Inc/GZZH \
 	-I Application/Inc/P25RLS \
 	-I Application/Inc/AH \
@@ -686,6 +690,17 @@ TEST_CDSTD_SRCS = \
 	Kernel/Src/ring_buffer.c \
 	Kernel/Src/crc_utils.c
 
+# 套件：CDSP（485 精简版 CDSTD，仅 A7/A8）
+# 用例 TU-include app_cdsp.c（探针/任务/资源都是 static）与 app_cdsp_cmd.c（命令层跑真的）；
+# os_stub + pl_task 让真实任务跑在 pthread 上。本套件**不提供任何画布桩** ——
+# 生产源码一旦引用画布 API 就会在链接期失败，这是"不写画布"的编译期守门。
+TEST_CDSP_SRCS = \
+	test/protocol/test_cdsp.c \
+	test/stubs/os_stub.c \
+	Platform/Src/pl_task.c \
+	Kernel/Src/ring_buffer.c \
+	Kernel/Src/crc_utils.c
+
 # 套件：AH 纯函数（主题前缀 / Client ID / 通知号）
 # 只链生产 TU app_ah.c；输入是手工构造的 cfg，不碰 Flash/任务。
 TEST_AH_SRCS = \
@@ -833,7 +848,8 @@ test: lint $(TEST_BUILD)/test_ring_buffer $(TEST_BUILD)/test_dispatch $(TEST_BUI
       $(TEST_BUILD)/test_screen_brightness \
       $(TEST_BUILD)/test_casc_round $(TEST_BUILD)/test_casc_master \
       $(TEST_BUILD)/test_rs485_slots $(TEST_BUILD)/test_render $(TEST_BUILD)/test_fold \
-      $(TEST_BUILD)/test_cdstd $(TEST_BUILD)/test_ah $(TEST_BUILD)/test_ah_cfg \
+      $(TEST_BUILD)/test_cdstd $(TEST_BUILD)/test_cdsp \
+      $(TEST_BUILD)/test_ah $(TEST_BUILD)/test_ah_cfg \
       $(TEST_BUILD)/test_ah_tcp $(TEST_BUILD)/test_ah_mqtt $(TEST_BUILD)/test_ah_mqtt_cmd \
       $(TEST_BUILD)/test_p15_mapping $(TEST_BUILD)/test_rls \
       $(TEST_BUILD)/test_rls_pic $(TEST_BUILD)/test_gzzh \
@@ -897,6 +913,9 @@ test: lint $(TEST_BUILD)/test_ring_buffer $(TEST_BUILD)/test_dispatch $(TEST_BUI
 	@echo ""
 	@echo "──── CDSTD 协议 ────"
 	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_cdstd
+	@echo ""
+	@echo "──── CDSP 协议（485 精简版，仅 A7/A8）────"
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_cdsp
 	@echo ""
 	@echo "──── AH 纯函数 ────"
 	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_ah
@@ -1098,6 +1117,16 @@ $(TEST_BUILD)/test_cdstd: Application/Src/CDSTD/app_cdstd.c \
 	Application/Src/CDSTD/app_cdstd_cmd.c \
 	Application/Inc/CDSTD/app_cdstd.h Application/Inc/CDSTD/app_cdstd_cmd.h \
 	Application/Inc/CDSTD/app_cdstd_cfg.h Application/Inc/IAP/app_iap_cfg.h
+
+# 同上：用例 TU-include 了 app_cdsp.c / app_cdsp_cmd.c，改源码必须重编。
+$(TEST_BUILD)/test_cdsp: $(TEST_CDSP_SRCS)
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_CDSP_SRCS) $(TEST_LDFLAGS)
+
+$(TEST_BUILD)/test_cdsp: Application/Src/CDSP/app_cdsp.c \
+	Application/Src/CDSP/app_cdsp_cmd.c \
+	Application/Inc/CDSP/app_cdsp.h Application/Inc/CDSP/app_cdsp_cmd.h \
+	Application/Inc/CDSTD/app_cdstd.h
 
 $(TEST_BUILD)/test_ah: $(TEST_AH_SRCS)
 	@mkdir -p $(dir $@)

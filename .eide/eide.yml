@@ -65,6 +65,11 @@ virtualFolder:
                 - path: Application/Src/CDSTD/app_cdstd_cmd.c
                 - path: Application/Src/CDSTD/app_cdstd_cfg.c
               folders: []
+            - name: cdsp
+              files:
+                - path: Application/Src/CDSP/app_cdsp.c
+                - path: Application/Src/CDSP/app_cdsp_cmd.c
+              folders: []
             - name: gzzh
               files:
                 - path: Application/Src/GZZH/app_gzzh.c
@@ -452,6 +457,7 @@ targets:
         - Application/Inc/CDSTD
         - Application/Inc/GZZH
         - Application/Inc/P25RLS
+        - Application/Inc/CDSP
       libList: []
     excludeList:
       - <virtual_root>/Drivers/BSP/Key/key.c
@@ -627,6 +633,7 @@ targets:
         - Application/Inc/CDSTD
         - Application/Inc/GZZH
         - Application/Inc/P25RLS
+        - Application/Inc/CDSP
       libList: []
     excludeList:
       - <virtual_root>/Drivers/BSP/Key/key.c
@@ -651,12 +658,12 @@ targets:
       - <virtual_root>/Application/Src/RLS/app_rls.c
       - <virtual_root>/Application/Src/RLS/app_rls_cmd.c
       - <virtual_root>/Application/Src/RLS/app_rls_pic.c
-      - <virtual_root>/Application/protocol/cdstd
       - <virtual_root>/boards/5006048/Device/dev_p10_112x10_1000000983.c
       - <virtual_root>/boards/3833024
       - <virtual_root>/Application/protocol/gzzh
       - <virtual_root>/Application/protocol/ah
       - <virtual_root>/boards/5006048/Device/dev_p15_64x8_1000001090.c
+      - <virtual_root>/Application/protocol/cdstd
     settings:
       debugger: cortex-debug
     toolchain: GCC
