@@ -176,6 +176,9 @@ static void _cdsp_task(void *argument)
     app_dispatch_bind(&s_cdsp_pcb, app_rs485_ccb());
 
     s_cdsp_task_handle = pl_task_new(_cdsp_task, nullptr, &s_cdsp_task_attr);
+
+    /* 现场一眼确认"模块真的注册了"：宏置 0 时这段代码会被整段丢掉，不会打印 */
+    printf("[cdsp] 已启动：仅 A7/A8，绑 RS485\n");
 }
 
 #if BOARD_HAS_CDSP

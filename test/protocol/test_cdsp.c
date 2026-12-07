@@ -20,9 +20,6 @@
 #include <string.h>
 #include <unistd.h>
 
-/* 让生产 TU 里的 sw_post_initcall 参与编译（host 上只是往段里放个指针，不会被执行） */
-#define BOARD_HAS_CDSP 1
-
 #include "app_cdsp.h"
 #include "app_cdsp_cmd.h"
 #include "app_dispatch.h"

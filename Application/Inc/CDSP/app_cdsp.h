@@ -24,6 +24,8 @@
 
 #include <stdint.h>
 
+#include "board.h" /* **必须在默认值之前**：板级 BOARD_HAS_CDSP 优先 */
+
 #include "app_cdstd.h" /* 复用帧结构与 CDSTD_HEAD：线格式只有一份 */
 #include "app_dispatch.h"
 #include "ring_buffer.h"
