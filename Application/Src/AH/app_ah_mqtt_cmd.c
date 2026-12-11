@@ -64,8 +64,8 @@ const app_ah_mqtt_cmd_entry_t g_ah_mqtt_cmd_table[AH_MQTT_CMD_COUNT] = {
 
 static const app_font_size_t disp_size[] = {
     APP_FONT_SIZE_16,
+    APP_FONT_SIZE_16,
     APP_FONT_SIZE_24,
-    APP_FONT_SIZE_32,
     APP_FONT_SIZE_32,
     APP_FONT_SIZE_32,
     APP_FONT_SIZE_32,
