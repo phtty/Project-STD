@@ -79,10 +79,12 @@ void app_fcty_cmd_send_response(app_ccb_t *ccb, uint32_t seq, uint32_t rtn_cmd, 
         pl_crc32_calc(pl_crc_get_handle(), (uint8_t *)reply,
                       sizeof(app_fcty_frame_t) + U8_LEN(len));
 
-    /* cmd01/cmd02 回包走广播：以“目的地意图”表达，由通道各自翻译 ——
-       UDP 译为 255.255.255.255，RS485/RS232/TCP 无广播概念则忽略该字段、退化为点对点。 */
+    /* cmd00/cmd01/cmd02 回包走广播：以“目的地意图”表达，由通道各自翻译 ——
+       UDP 译为 255.255.255.255（上位机与设备不在同一 IP 网段时也能收到搜索/查询应答），
+       RS485/RS232/TCP 无广播概念则忽略该字段、退化为点对点。 */
     app_ccb_dst_t dst = {.broadcast = true};
-    const bool is_bcast = (rtn_cmd == APP_FCTY_RTN_CMD_01 || rtn_cmd == APP_FCTY_RTN_CMD_02);
+    const bool is_bcast = (rtn_cmd == APP_FCTY_RTN_CMD_00 ||
+                           rtn_cmd == APP_FCTY_RTN_CMD_01 || rtn_cmd == APP_FCTY_RTN_CMD_02);
 
     app_ccb_send_to(ccb, is_bcast ? &dst : NULL, (uint8_t *)reply,
                     sizeof(app_fcty_frame_t) + U8_LEN(len) + sizeof(uint32_t));

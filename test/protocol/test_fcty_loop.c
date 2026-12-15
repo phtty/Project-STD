@@ -418,8 +418,9 @@ static void case_wire_query_handshake(void)
     CHECK_MSG(resp_ok(0, 0xA1B2C3D4U, APP_FCTY_RTN_CMD_00, 4U, exp),
               "0x00 应答帧字段/CRC 不符");
     capture_t c;
-    CHECK(cap_copy(0, &c) && !c.broadcast);
-    CHECK_MSG(cap_copy(0, &c) && c.ccb == &s_rs485_ccb, "应答应沿来源通道 RS485 返回");
+    CHECK(cap_copy(0, &c) && c.broadcast);
+    CHECK_MSG(cap_copy(0, &c) && c.ccb == &s_rs485_ccb,
+              "0x00 应答应带广播意图并沿来源通道 RS485 返回");
 }
 
 /** @brief 错误握手魔数与坏 CRC 的帧不得产生应答；随后的有效帧仍能被重新同步并处理 */
