@@ -1,9 +1,9 @@
 /**
  * @file    test_probes.c
- * @brief   各协议探针的 host 单测（IAP / LDI / RLS / GZZH / P25RLS）
+ * @brief   各协议探针的 host 单测（FCTY / LDI / RLS / GZZH / P25RLS）
  *
  * 探针是纯函数：给定环形缓冲区、暂存区与来源通道，返回四态之一。这里直接调用
- * 真实探针（app_iap.c / app_ldi.c / app_rls.c 原样编译），只自建一个最小 pcb
+ * 真实探针（app_fcty.c / app_ldi.c / app_rls.c 原样编译），只自建一个最小 pcb
  * 与 ring buffer，不启动任何任务、不建队列。
  *
  * 重点覆盖"缓冲区容量"与"长度域校验"这两类：此前修掉的探针缺陷全部属于这一类
@@ -22,7 +22,7 @@
 
 #include "FreeRTOS.h"
 #include "app_dispatch.h"
-#include "app_iap.h"
+#include "app_fcty.h"
 #include "app_ldi.h"
 #include "app_ldi_cmd.h"
 #include "crc_utils.h"
@@ -87,28 +87,28 @@ static void feed(const void *data, size_t len)
     rb_write(&s_rb, (const uint8_t *)data, (uint16_t)len, NULL);
 }
 
-/* ---- IAP ---- */
+/* ---- FCTY ---- */
 
-static uint32_t s_iap_len;
-static uint8_t s_iap_aux;
+static uint32_t s_fcty_len;
+static uint8_t s_fcty_aux;
 
-static app_pcb_probe_state_t iap_probe(void)
+static app_pcb_probe_state_t fcty_probe(void)
 {
-    return app_iap_probe_frame(&s_pcb, &s_ccb, nullptr, s_scratch_buf, sizeof(s_scratch_buf), &s_iap_len,
-                           &s_iap_aux);
+    return app_fcty_probe_frame(&s_pcb, &s_ccb, nullptr, s_scratch_buf, sizeof(s_scratch_buf), &s_fcty_len,
+                           &s_fcty_aux);
 }
 
 /**
- * @brief 构造 IAP 帧
+ * @brief 构造 FCTY 帧
  * @param cmd       命令码
  * @param len_words DATA 域字数（0 ~ 256）
  * @return 整帧字节数
  */
-static size_t iap_build(uint32_t cmd, uint32_t len_words)
+static size_t fcty_build(uint32_t cmd, uint32_t len_words)
 {
-    app_iap_frame_t *f = (app_iap_frame_t *)s_frame;
+    app_fcty_frame_t *f = (app_fcty_frame_t *)s_frame;
     memset(s_frame, 0, sizeof(s_frame));
-    f->head = FRAME_HEAD;
+    f->head = FCTY_FRAME_HEAD;
     f->seq  = 0x11223344U;
     f->cmd  = cmd;
     f->len  = len_words;
@@ -117,8 +117,8 @@ static size_t iap_build(uint32_t cmd, uint32_t len_words)
 
     /* CRC 覆盖帧头 + DATA（不含 CRC 字本身），与探针的调用完全一致 */
     f->data_crc[len_words] =
-        pl_crc32_calc(pl_crc_get_handle(), s_frame, sizeof(app_iap_frame_t) + len_words * 4);
-    return (size_t)sizeof(app_iap_frame_t) + len_words * 4 + 4;
+        pl_crc32_calc(pl_crc_get_handle(), s_frame, sizeof(app_fcty_frame_t) + len_words * 4);
+    return (size_t)sizeof(app_fcty_frame_t) + len_words * 4 + 4;
 }
 
 /* ---- LDI ---- */
@@ -194,76 +194,96 @@ static size_t rls_build(uint16_t total_len)
 }
 
 /* ================================================================
- *  IAP 探针
+ *  FCTY 探针
  * ================================================================ */
 
-/** @brief IAP 探针的四态与长度上下界：合法帧 READY、不足 WAIT、帧头/CRC/超限 FAKE
+/** @brief FCTY 探针的四态与长度上下界：合法帧 READY、不足 WAIT、帧头/CRC/超限 FAKE
  *
  *  长度域是帧内取来的 32 位值，**两侧都要夹**：上界 256 word（超限即伪帧，否则后面
  *  的 CRC 读会按它索引到暂存区之外）；下界 0（最小合法帧 = 5 word，CRC 是唯一载荷字）
  *  也要真的能通过 —— 只测上界会把"合法最小帧被误杀"漏掉。 */
 static void test_iap(void)
 {
-    TEST_BEGIN("IAP 探针");
+    TEST_BEGIN("FCTY 探针");
 
     /* 合法帧 */
-    size_t n = iap_build(0x05, 4);
+    size_t n = fcty_build(0x05, 4);
     feed(s_frame, n);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_READY);
-    CHECK(s_iap_len == n);
-    CHECK(s_iap_aux == 0x05);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_READY);
+    CHECK(s_fcty_len == n);
+    CHECK(s_fcty_aux == 0x05);
 
     /* 数据不足 → WAIT */
     feed(s_frame, 8);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_WAIT);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_WAIT);
 
     /* 帧头错 → FAKE */
-    iap_build(0x05, 4);
+    fcty_build(0x05, 4);
     s_frame[0] = 0x00;
     feed(s_frame, n);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_FAKE);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_FAKE);
 
     /* payload_len 超协议上限（256 字）→ FAKE */
-    iap_build(0x05, 257);
-    feed(s_frame, sizeof(app_iap_frame_t) + 257 * 4 + 4);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_FAKE);
+    fcty_build(0x05, 257);
+    feed(s_frame, sizeof(app_fcty_frame_t) + 257 * 4 + 4);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_FAKE);
 
     /* 边界：恰好 256 字是合法的 */
-    iap_build(0x05, 256);
-    feed(s_frame, sizeof(app_iap_frame_t) + 256 * 4 + 4);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_READY);
+    fcty_build(0x05, 256);
+    feed(s_frame, sizeof(app_fcty_frame_t) + 256 * 4 + 4);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_READY);
 
-    /* 下界：DATA 域 0 字（帧长即 FRAME_MIN_LEN 5 word = 20 字节）是合法最小帧，不是伪帧。
+    /* 下界：DATA 域 0 字（帧长即 FCTY_FRAME_MIN_LEN 5 word = 20 字节）是合法最小帧，不是伪帧。
        CRC 覆盖 4 个头字，探针按 `(len + 4) * 4` 校验 —— 长度 0 时正好只算头字。
        （反向验证：把校验长度改成 len*4，本帧立刻变成 FAKE。） */
-    n = iap_build(0x05, 0);
-    CHECK_MSG(n == sizeof(app_iap_frame_t) + 4, "最小帧构造应为 20 字节，得到 %u", (unsigned)n);
+    n = fcty_build(0x05, 0);
+    CHECK_MSG(n == sizeof(app_fcty_frame_t) + 4, "最小帧构造应为 20 字节，得到 %u", (unsigned)n);
     feed(s_frame, n);
-    CHECK_MSG(iap_probe() == APP_PCB_PROBE_STATE_READY, "0 字载荷的最小帧应 READY（下界 0 合法）");
-    CHECK(s_iap_len == n);
-    CHECK(s_iap_aux == 0x05);
+    CHECK_MSG(fcty_probe() == APP_PCB_PROBE_STATE_READY, "0 字载荷的最小帧应 READY（下界 0 合法）");
+    CHECK(s_fcty_len == n);
+    CHECK(s_fcty_aux == 0x05);
 
     /* 最小帧少最后 1 个字节（CRC 字不齐）→ WAIT：不足时绝不能提前放行/判死 */
     feed(s_frame, n - 1);
-    CHECK_MSG(iap_probe() == APP_PCB_PROBE_STATE_WAIT, "最小帧缺 1 字节应 WAIT（不足 ≠ 伪帧）");
+    CHECK_MSG(fcty_probe() == APP_PCB_PROBE_STATE_WAIT, "最小帧缺 1 字节应 WAIT（不足 ≠ 伪帧）");
 
     /* CRC 错 → FAKE */
-    n = iap_build(0x05, 4);
+    n = fcty_build(0x05, 4);
     s_frame[n - 1] ^= 0xFF;
     feed(s_frame, n);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_FAKE);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_FAKE);
 
     /* 数据不足时，即使半路出现“新帧头”也仍然 WAIT：探针**不再**在半帧里扫描下一帧头
-       （合法帧的 seq=0x5A 会让头部出现连续 0x5A，扫描会误判，见 app_iap.c 的说明）；
+       （合法帧的 seq=0x5A 会让头部出现连续 0x5A，扫描会误判，见 app_fcty.c 的说明）；
        残包/伪头交给收满长度后的 CRC 校验。 */
-    n = iap_build(0x05, 8); /* 需要 52 字节，只喂 40 */
+    n = fcty_build(0x05, 8); /* 需要 52 字节，只喂 40 */
     feed(s_frame, 40);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_WAIT);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_WAIT);
 
-    iap_build(0x05, 8);
-    memcpy(s_frame + 20, &(uint32_t){FRAME_HEAD}, 4); /* 半路插入帧头 */
+    fcty_build(0x05, 8);
+    memcpy(s_frame + 20, &(uint32_t){FCTY_FRAME_HEAD}, 4); /* 半路插入帧头 */
     feed(s_frame, 40);
-    CHECK(iap_probe() == APP_PCB_PROBE_STATE_WAIT);
+    CHECK(fcty_probe() == APP_PCB_PROBE_STATE_WAIT);
+}
+
+/** @brief FCTY 控制类命令分类：工厂子集不中止工厂测试，升级子集仍触发中止 */
+static void test_fcty_control_cmd(void)
+{
+    TEST_BEGIN("FCTY 控制类命令分类");
+
+    for (uint32_t fn = 0x20U; fn <= 0x24U; fn++)
+        CHECK_MSG(app_fcty_is_control_cmd(0x00004B00U | fn),
+                  "工厂命令 0x%02X 应抑制接收监听", (unsigned)fn);
+
+    static const uint8_t upgrade_fns[] = {0x00U, 0x03U, 0x07U, 0x0CU, 0x0FU};
+    for (uint32_t i = 0; i < sizeof(upgrade_fns); i++)
+        CHECK_MSG(!app_fcty_is_control_cmd(0x00004B00U | upgrade_fns[i]),
+                  "升级命令 0x%02X 仍应触发工厂测试中止", (unsigned)upgrade_fns[i]);
+
+    /* 非上位机命令空间（内部 485 / 其他方向）不会出现在上位机监听语义里 */
+    CHECK_MSG(app_fcty_is_control_cmd(0x00014C10U), "内部 0x4C 命令应视为控制类");
+    CHECK_MSG(app_fcty_is_control_cmd(0x0000BC14U), "0xBC 应答命令应视为控制类");
+    CHECK_MSG(app_fcty_is_control_cmd(0x00014B20U), "非地址 0 的命令应视为控制类");
 }
 
 /* ================================================================
@@ -684,11 +704,11 @@ static void test_scratch_contract(void)
     uint32_t len = 0;
     uint8_t aux  = 0;
 
-    /* IAP：给一个肯定装不下的暂存区 */
-    size_t n = iap_build(0x05, 8);
+    /* FCTY：给一个肯定装不下的暂存区 */
+    size_t n = fcty_build(0x05, 8);
     feed(s_frame, n);
     app_pcb_probe_state_t st =
-        app_iap_probe_frame(&s_pcb, &s_ccb, nullptr, s_scratch_buf, 16, &len, &aux); /* 16 < 帧长 */
+        app_fcty_probe_frame(&s_pcb, &s_ccb, nullptr, s_scratch_buf, 16, &len, &aux); /* 16 < 帧长 */
     CHECK(st == APP_PCB_PROBE_STATE_SKIP);
     CHECK(len == n);
 
@@ -739,7 +759,7 @@ static void test_fake_does_not_copy_whole(void)
         const char     *name;
         app_pcb_probe_fn_t  probe;
     } t[] = {
-        {"iap", app_iap_probe_frame},
+        {"fcty", app_fcty_probe_frame},
         {"ldi", app_ldi_probe_frame},
         {"rls", app_rls_probe_frame},
         {"gzzh", app_gzzh_probe_frame},
@@ -827,8 +847,8 @@ static void test_fake_advances_exactly_one_byte(void)
 
     uint32_t len = 0;
 
-    size_t n = iap_build(0x05, 4);
-    fake_advance_check("iap", app_iap_probe_frame, s_frame, n, &len);
+    size_t n = fcty_build(0x05, 4);
+    fake_advance_check("fcty", app_fcty_probe_frame, s_frame, n, &len);
 
     /* 这里用配置指令（免身份校验）—— 本用例不测身份分支，换别的主角请先看 test_ldi */
     n = ldi_build(APP_LDI_CMD_TYPE_SET_IP_REQ, 20);
@@ -868,7 +888,7 @@ typedef struct {
 
 static size_t build_iap(uint32_t v)
 {
-    return iap_build(0x05, v % 17);
+    return fcty_build(0x05, v % 17);
 }
 static size_t build_ldi(uint32_t v)
 {
@@ -888,7 +908,7 @@ static size_t build_p25rls(uint32_t v)
 }
 
 static const probe_entry_t s_probes[] = {
-    {"iap", app_iap_probe_frame, 1044, build_iap},
+    {"fcty", app_fcty_probe_frame, 1044, build_iap},
     {"ldi", app_ldi_probe_frame, 522, build_ldi},
     {"rls", app_rls_probe_frame, 530, build_rls},
     {"gzzh", app_gzzh_probe_frame, GZZH_FRAME_MAX_BYTES, build_gzzh},
@@ -984,9 +1004,10 @@ static void test_conformance(void)
 
 int main(void)
 {
-    printf("协议探针 host 单测（IAP / LDI / RLS / GZZH / P25RLS）\n");
+    printf("协议探针 host 单测（FCTY / LDI / RLS / GZZH / P25RLS）\n");
 
     test_iap();
+    test_fcty_control_cmd();
     test_ldi();
     test_rls();
     test_gzzh();

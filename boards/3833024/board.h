@@ -16,7 +16,7 @@
  * 0x08040000 起，其前的 256KB（Sector 0~5）留给 bootloader，Sector 1 留作记录
  * （见 board.ld 的 FLASH 起始）。
  * 直烧的板子固件从 0x08000000 起铺满整片，**0x08004000 就在固件映像内部** ——
- * 那里没有记录，对它做任何擦写都是在抹自己的代码。详见 app_iap_cfg.c 的说明。 */
+ * 那里没有记录，对它做任何擦写都是在抹自己的代码。详见 app_flash_cfg.c 的说明。 */
 #define BOARD_HAS_IAP_RECORD 1 /**< 1 = 本板带 IAP bootloader，0x08004000 处有配置记录 */
 
 /* ---- 向量表偏移 ----
@@ -135,7 +135,7 @@
  * 这是**部署事实**而不是硬件事实：换回 115200 只改这一处即可。 */
 #define BOARD_RS232_1_BAUD (9600U) /**< RS232-1 波特率（GZZH 现场要求 9600） */
 /** @brief RS232-0 留给哪个协议（与 `app_pcb_t.name` 比较；该协议未编入时不绑） */
-#define BOARD_RS232_0_PROTO ("iap")
+#define BOARD_RS232_0_PROTO ("fcty")
 /** @brief RS232-1 留给哪个协议 */
 #define BOARD_RS232_1_PROTO ("gzzh")
 

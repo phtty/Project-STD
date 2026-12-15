@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_light_sensor.h"
 #include "app_p25rls_pic.h"
 #include "app_render.h"
@@ -168,10 +168,10 @@ static void _p25rls_cmd_set_ip(app_ccb_t *ccb, const void *payload, uint16_t pay
     const app_p25rls_net_cfg_t *cfg = (const app_p25rls_net_cfg_t *)payload;
 
     uint32_t port = app_tcp_server_get_port();
-    app_flash_iap_net_cfg_t rec;
-    if (app_iap_get_net_cfg(&rec)) port = rec.port;
+    app_flash_cfg_net_cfg_t rec;
+    if (app_flash_cfg_get_net_cfg(&rec)) port = rec.port;
 
-    app_flash_iap_update_net_cfg(cfg->ip, cfg->mask, cfg->gw, port);
+    app_flash_cfg_update_net_cfg(cfg->ip, cfg->mask, cfg->gw, port);
 
     printf("[p25rls] 设置 IP %u.%u.%u.%u / %u.%u.%u.%u / %u.%u.%u.%u：已写入记录，重启后生效\n",
            (unsigned)cfg->ip[0], (unsigned)cfg->ip[1], (unsigned)cfg->ip[2], (unsigned)cfg->ip[3],

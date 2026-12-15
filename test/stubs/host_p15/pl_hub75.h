@@ -29,7 +29,7 @@ extern uint8_t g_p15_host_bit[7][16];
 #define HUB75_C   (g_p15_host_bit[6][1])  /**< PG1（标签是 LED_A） */
 #define HUB75_D   (g_p15_host_bit[6][0])  /**< PG0（标签是 LED_B） */
 
-/** @brief 移位时钟脉冲计数（测试用它断言一帧正好 384 步） */
+/** @brief 移位时钟脉冲计数（测试用它断言一帧正好 256 步） */
 extern uint16_t g_p15_host_clk_pulses;
 
 /** @brief 发一个移位时钟脉冲（host：只记次数） */

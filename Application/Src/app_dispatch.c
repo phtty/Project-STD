@@ -337,7 +337,9 @@ void app_dispatch_task(void *argument)
                          半帧、伪帧、别人的帧都不算"上位机下发了指令"。 */
                     if (s_rx_listener_fn && !p->internal_bus) {
                         uint32_t rx_cmd = (p->ops->cmd_of != nullptr) ? p->ops->cmd_of(msg->data, msg->data_len) : 0U;
-                        s_rx_listener_fn(p->name, rx_cmd);
+                        const bool is_control =
+                            (p->ops->is_control_cmd != nullptr) && p->ops->is_control_cmd(rx_cmd);
+                        if (!is_control) s_rx_listener_fn(p->name, rx_cmd);
                     }
                     goto account;
                 }

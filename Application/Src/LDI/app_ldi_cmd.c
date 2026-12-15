@@ -9,7 +9,7 @@
 
 #include "crc_utils.h"
 #include "app_ldi_cfg.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "pl_net.h"
 #include "pl_rtc.h"
 #include "pl_sys.h"
@@ -490,7 +490,7 @@ static void _ldi_cmd_set_ip(app_ccb_t *ccb, void *data, uint16_t data_len)
        staged 值，不依赖 RAM 是否已提交。
        本命令只落盘、不在运行态应用新 IP（新值下次上电生效）。
        注意这条路径**没有** pl_net_set_ip，因此不会经 IP 变更监听触发，必须显式调。 */
-    app_flash_iap_update_net_cfg(staged.device_ip, staged.netmask, staged.gateway,
+    app_flash_cfg_update_net_cfg(staged.device_ip, staged.netmask, staged.gateway,
                                  staged.device_port);
 
     ldi_status_rsp_t rsp = {.status = (save_status == 0) ? 0x00 : 0x01};

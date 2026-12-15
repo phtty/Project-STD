@@ -12,7 +12,7 @@
 #include "app_vms_ctrl.h"
 #include "crc_utils.h"
 #include "app_ldi_cfg.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_tcp_client.h"
 #include "app_tcp_server.h"
 #include "app_udp.h"
@@ -126,8 +126,8 @@ void app_ldi_ctx_init(app_ldi_ctx_t *self)
 
     } else {
         /* 外部 flash 无有效配置，尝试从 IAP 内部 flash 读取 */
-        app_flash_iap_net_cfg_t iap_net = {0};
-        if (app_iap_get_net_cfg(&iap_net)) {
+        app_flash_cfg_net_cfg_t iap_net = {0};
+        if (app_flash_cfg_get_net_cfg(&iap_net)) {
             memcpy(self->cfg.device_ip, iap_net.ip, 4);
             memcpy(self->cfg.netmask, iap_net.mask, 4);
             memcpy(self->cfg.gateway, iap_net.gw, 4);
@@ -146,7 +146,7 @@ void app_ldi_ctx_init(app_ldi_ctx_t *self)
 
         /* 与上面"W25Qxx 有效"分支对称：把采纳的地址应用到运行态。**这一步不能省** ——
            少了它，采纳只停留在 RAM 里的 self->cfg，运行态仍是 pl_net_init 的编译期默认值，
-           且不会经 IP 变更监听触发 IAP 记录镜像同步（见 app_iap.c 的 _iap_ip_change_cb）。
+           且不会经 IP 变更监听触发 IAP 记录镜像同步（见 app_fcty.c 的 _fcty_ip_change_cb）。
            现场表现就是 IAP 报出的地址、实际运行的地址与记录里的地址三者漂移。
            放在这里不会引入"启动早期写 Flash"的新风险：监听器只置 s_sync_pending，
            真正的擦写由 IAP 任务在空闲超时里做，且 update_net_cfg 自带内容去重

@@ -353,12 +353,26 @@ void app_screen_color_frame_begin(uint16_t x, uint16_t y, uint16_t w, uint16_t h
  *  亮度接缝。故本函数是**唯一**的亮度入口，光传感器也走它。
  *
  *  **开关与亮度分离**：屏已关时本函数只更新期望值（即"关屏缓存"本身），施加到硬件的
- *  亮度恒为 0，不会把屏点亮；开屏后由 `app_screen_oe_enable()` 恢复到该值。 */
+ *  亮度恒为 0，不会把屏点亮；开屏后由 `app_screen_oe_enable()` 恢复到该值。
+ *
+ *  **最大亮度上限**：实际施加值 = `min(期望值, app_screen_get_max_brightness())`；
+ *  上限由工厂协议设置，自动光感、协议命令与级联施加在这里统一夹紧。 */
 void app_screen_set_brightness(uint8_t level);
 
-/** @brief 当前亮度等级（读的是**硬件**值：关屏时为 0，与缓存的期望值不同）
+/** @brief 当前亮度等级（读的是**硬件有效值**：关屏时为 0；受最大亮度限制）
  *  @return 亮度等级 (0~7) */
 uint8_t app_screen_get_brightness(void);
+
+/** @brief 设置整屏最大亮度上限（0~7，>7 按 7 夹紧）
+ *
+ *  自动调光与所有 `app_screen_set_brightness()` 调用方都受此上限约束；上限独立于
+ *  期望亮度保存，上限提高后原期望值自动恢复显示。立即重新施加并置级联待下发。
+ *  @param max_level 最大亮度（0~7） */
+void app_screen_set_max_brightness(uint8_t max_level);
+
+/** @brief 取整屏最大亮度上限
+ *  @return 最大亮度 (0~7)，上电默认 7 或由持久化配置加载 */
+uint8_t app_screen_get_max_brightness(void);
 
 /** @brief 开屏：使能面板输出（**开关与亮度分离**：亮度期望值原样保留）
  *

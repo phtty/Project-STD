@@ -13,7 +13,6 @@ virtualFolder:
         - path: Application/Src/app_boot.c
         - path: Application/Src/app_key.c
         - path: Application/Src/app_light_sensor.c
-        - path: Application/Src/app_cfg_sched.c
       folders:
         - name: channel
           files:
@@ -22,6 +21,18 @@ virtualFolder:
             - path: Application/Src/Channel/app_tcp_client.c
             - path: Application/Src/Channel/app_tcp_server.c
             - path: Application/Src/Channel/app_udp.c
+          folders: []
+        - name: factory
+          files:
+            - path: Application/Src/Factory/app_factory_svc.c
+            - path: Application/Src/Factory/app_factory_cfg.c
+            - path: Application/Src/Factory/app_factory_ctrl.c
+            - path: Application/Src/Factory/app_factory_test.c
+          folders: []
+        - name: config
+          files:
+            - path: Application/Src/Config/app_flash_cfg.c
+            - path: Application/Src/Config/app_cfg_sched.c
           folders: []
         - name: protocol
           files:
@@ -35,11 +46,11 @@ virtualFolder:
                 - path: Application/Src/AH/app_ah_mqtt_cmd.c
                 - path: Application/Src/AH/app_ah_mqtt.c
               folders: []
-            - name: iap
+            - name: fcty
               files:
-                - path: Application/Src/IAP/app_iap.c
-                - path: Application/Src/IAP/app_iap_cfg.c
-                - path: Application/Src/IAP/app_iap_cmd.c
+                - path: Application/Src/FCTY/app_fcty.c
+                - path: Application/Src/FCTY/app_fcty_cmd.c
+                - path: Application/Src/FCTY/app_fcty_factory_cmd.c
               folders: []
             - name: ldi
               files:
@@ -92,7 +103,6 @@ virtualFolder:
         - name: self_test
           files:
             - path: Application/Src/BIST/app_diag.c
-            - path: Application/Src/BIST/app_factory_test.c
             - path: Application/Src/BIST/app_test.c
           folders: []
     - name: Drivers
@@ -442,7 +452,9 @@ targets:
         - Platform/Inc
         - Middlewares/Third_Party/SEGGER_RTT
         - Application/Inc/Channel
-        - Application/Inc/IAP
+        - Application/Inc/Config
+        - Application/Inc/FCTY
+        - Application/Inc/Factory
         - Application/Inc/LDI
         - Application/Inc/AHMQ
         - Application/Inc/RLS
@@ -495,6 +507,8 @@ targets:
       - <virtual_root>/boards/3833024/Device/dev_p10_32x16_2200001703.c
       - <virtual_root>/Application/protocol/gzzh
       - <virtual_root>/Application/protocol/p25rls
+      - <virtual_root>/Application/protocol/cdsp
+      - <virtual_root>/Application/protocol/ldi
       - <virtual_root>/boards/3833024/Device/dev_p20_16x8_2200001667.c
     settings:
       debugger: cortex-debug
@@ -619,7 +633,9 @@ targets:
         - Platform/Inc
         - Middlewares/Third_Party/SEGGER_RTT
         - Application/Inc/Channel
-        - Application/Inc/IAP
+        - Application/Inc/Config
+        - Application/Inc/FCTY
+        - Application/Inc/Factory
         - Application/Inc/LDI
         - Application/Inc/AH
         - Application/Inc/RLS

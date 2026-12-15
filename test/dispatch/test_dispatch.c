@@ -500,6 +500,24 @@ static void rx_listener(const char *proto, uint32_t cmd)
     s_listener_calls++;
 }
 
+/** @brief 取假帧首字节作为命令码，供控制类命令过滤用例使用 */
+static uint32_t fake_cmd_of(const uint8_t *frame, uint16_t len)
+{
+    return (len != 0U) ? (uint32_t)frame[0] : 0U;
+}
+
+/** @brief 假协议：把命令 0x20 声明为控制类命令 */
+static bool fake_is_control(uint32_t cmd)
+{
+    return cmd == 0x20U;
+}
+
+static const app_pcb_ops_t s_ctrl_ops = {
+    .probe          = fake_probe,
+    .cmd_of         = fake_cmd_of,
+    .is_control_cmd = fake_is_control,
+};
+
 /** @brief 接收事件监听 —— 语义是"**上位机下发了一条指令**"（工厂模式据此退出）
  *
  *  两条边界都是现场踩出来的，不是推演出来的：
@@ -581,6 +599,29 @@ static void test_rx_listener(void)
     CHECK(wait_frame(&s_pa, 500));
     CHECK(wait_frame(&s_pa, 500));
     CHECK_MSG(s_listener_calls == 2, "两条帧应触发两次，得到 %d", s_listener_calls);
+}
+
+/** @brief 协议声明的控制类命令（is_control_cmd=true）不触发接收监听，帧仍正常投递 */
+static void test_rx_listener_control_cmd(void)
+{
+    TEST_BEGIN("接收事件监听：协议声明的控制类命令被过滤，其余命令仍通知");
+
+    scenario_begin();
+    s_pa.base.ops = &s_ctrl_ops;
+    app_dispatch_bind(&s_pa.base, &s_chan_a);
+    script(&s_pa, APP_PCB_PROBE_STATE_READY, 1);
+
+    s_listener_calls = 0;
+    feed(&s_chan_a, "\x20", 1); /* 0x20 控制类 */
+    CHECK(wait_frame(&s_pa, 500));
+    CHECK_MSG(s_listener_calls == 0, "控制类命令不应通知监听，得到 %d", s_listener_calls);
+
+    script(&s_pa, APP_PCB_PROBE_STATE_READY, 1);
+    feed(&s_chan_a, "\x05", 1); /* 0x05 普通上位机命令 */
+    CHECK(wait_frame(&s_pa, 500));
+    CHECK_MSG(s_listener_calls == 1, "普通命令仍应通知一次，得到 %d", s_listener_calls);
+
+    s_pa.base.ops = &s_fake_ops; /* 还原，避免影响后续用例 */
 }
 
 /** @brief app_ccb_send/_send_to 的虚表分派与空守卫：ops 为空或 ccb 为空时只许静默返回（现场注册表未齐时会走到） */
@@ -756,6 +797,7 @@ int main(void)
     test_bind_idempotent();
     test_bind_by_name();
     test_rx_listener();
+    test_rx_listener_control_cmd();
     test_ccb_send();
     test_aux_propagation();
     test_src_passthrough();

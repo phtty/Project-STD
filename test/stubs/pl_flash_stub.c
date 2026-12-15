@@ -12,7 +12,7 @@
  *   2. 擦除的最小单位是整个扇区 —— dev_flash_int._erase 忽略 addr/len 也是
  *      这个原因（一实例一扇区），桩同样整块擦。
  *
- * 故障注入与交错检测是为被测的两个缺陷量身做的，见 test_iap_cfg.c。
+ * 故障注入与交错检测是为被测的两个缺陷量身做的，见 test_flash_cfg.c。
  */
 
 #include "pl_flash.h"
@@ -83,7 +83,7 @@ int  pl_flash_stub_program_count(void) { return s_prog_cnt; }
 /** @brief 是否观察到"擦除打断了一个未完成的编程序列"
  *
  *  这正是并发写不加锁时的坏交错：A 擦除并写了前几个 word，B 擦除把它们抹掉，
- *  B 写完自己的 17 个 word 后 A 又接着写剩下的 word —— 最终记录前几个 word 来自
+ *  B 写完自己的整条记录后 A 又接着写剩下的 word —— 最终记录前几个 word 来自
  *  B、后几个来自 A，CRC 必然对不上。加了锁就不可能观察到。 */
 bool pl_flash_stub_interleaved(void) { return s_interleaved; }
 

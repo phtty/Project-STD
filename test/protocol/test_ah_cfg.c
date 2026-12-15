@@ -20,7 +20,7 @@
 
 #include "app_ah_cfg.h"
 #include "app_cfg_sched.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "pl_net.h"
 
 /* ---- 断言 ---- */
@@ -103,9 +103,9 @@ int32_t app_cfg_sched_save(uint8_t id, const uint8_t *payload, uint16_t len)
 /* ---- 桩：IAP 网络镜像与当前 netif（默认值来源） ---- */
 
 static bool                    s_iap_valid;
-static app_flash_iap_net_cfg_t s_iap_net;
+static app_flash_cfg_net_cfg_t s_iap_net;
 
-bool app_iap_get_net_cfg(app_flash_iap_net_cfg_t *out)
+bool app_flash_cfg_get_net_cfg(app_flash_cfg_net_cfg_t *out)
 {
     if (!s_iap_valid || out == nullptr)
         return false;

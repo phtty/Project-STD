@@ -105,7 +105,7 @@ EXCEPTIONS: list[tuple[str, str, str | None, str, str]] = [
     ),
     (
         "R2",
-        "test/config/test_iap_cfg.c",
+        "test/config/test_flash_cfg.c",
         None,
         "有意：同 E2 早期变体（含 __VA_OPT__ 三参 CHECK_MSG）；冻结，不重写宏",
         "docs/测试约定.md §8 E2",
@@ -133,7 +133,7 @@ EXCEPTIONS: list[tuple[str, str, str | None, str, str]] = [
     ),
     (
         "R3",
-        "test/config/test_iap_cfg.c",
+        "test/config/test_flash_cfg.c",
         None,
         "有意：fork 隔离型 + 早期变体（E1/E2 叠加），父进程只能按退出码汇总",
         "docs/测试约定.md §8 E1/E2",
@@ -437,7 +437,7 @@ def check_r2(rel_file: str, code: str, code_lines: list[str], violations: list[d
     if variant == "C":
         d = macro_def(code_lines, "CHECK_MSG")
         add(violations, rel_file, d[0] if d else 1, "R2",
-            "早期 g_failures 变体（C）只允许白名单：test_ring_buffer.c、test_iap_cfg.c（docs/测试约定.md §8 E2）")
+            "早期 g_failures 变体（C）只允许白名单：test_ring_buffer.c、test_flash_cfg.c（docs/测试约定.md §8 E2）")
         return
 
     # A/B 形态：计数必须落在 g_pass 上；CHECK_MSG 不得是三参变体；TEST_BEGIN 必须打 ▶

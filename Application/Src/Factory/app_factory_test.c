@@ -19,11 +19,11 @@
 #include "app_screen.h" /* app_screen_rows/cols/layout/card：渲染用**逻辑屏**几何与切分表，
                           * 不是实屏（程序码要按卡分带、不骑缝） */
 #include "app_dispatch.h"
+#include "app_factory_cfg.h"
 #include "app_light_sensor.h"
 #include "pl_task.h"
 
 #define AGING_TEXT   "重庆创迪科技发展有限公司设备老化测试"
-#define PROGRAM_CODE "93202C4040"
 
 static const app_font_size_t s_aging_sizes[] = {
     APP_FONT_SIZE_16,
@@ -57,11 +57,58 @@ static volatile bool s_factory_active;
  *  由 `_factory_cleanup` 在收尾的最后一步清零。 */
 static volatile bool s_factory_abort_req;
 
-/** @brief 远程注入的一次 TEST 事件（0x0C 置位，按键等待处消费）
+/** @brief 远程注入的一次 TEST 事件（FCTY 0x20 置位，按键等待处消费）
  *
  *  **不能复用 dev_key 的信号量**：`_settle_test_key()` 会主动排空残留令牌，远程
- *  事件会被静默丢掉。这里单独一个标志，`_wait_press_or_abort` 优先消费它。 */
+ *  事件会被静默丢掉。这里单独一个标志，事件等待函数优先消费它。 */
 static volatile bool s_remote_press_pending;
+
+/** @brief 显式工厂测试模式请求（FCTY 0x23 投递，由工厂任务消费）
+ *
+ *  协议任务只做参数校验并投递请求，显示/渲染/光感状态全部归工厂任务独占，
+ *  避免两个任务并发操作渲染锁与显示状态。 */
+static volatile bool    s_mode_req_pending;
+static volatile uint8_t s_mode_req_mode;
+static volatile uint8_t s_mode_req_param;
+
+/** @brief 等待工厂事件的结果 */
+typedef enum {
+    FACTORY_WAIT_TIMEOUT = 0, /**< 等待超时（仅有限等待） */
+    FACTORY_WAIT_KEY,         /**< TEST 键或远程注入事件 */
+    FACTORY_WAIT_ABORT,       /**< 上位机非工厂命令要求中止 */
+    FACTORY_WAIT_MODE_REQ,    /**< 显式测试模式请求到达 */
+} factory_wait_event_t;
+
+/** @brief 老化轮播游标（旧版按键流程与显式老化模式共用） */
+typedef struct {
+    uint8_t     type_idx;
+    uint8_t     size_idx;
+    const char *char_ptr;
+    bool        initialized;
+} factory_aging_state_t;
+
+/** @brief 显式模式请求的校验（合法返回 OK，同时检查颜色是否为本模组支持） */
+static app_factory_status_t _factory_validate_mode(uint8_t mode, uint8_t param)
+{
+    if (mode > (uint8_t)APP_FACTORY_TEST_AGING) return APP_FACTORY_STATUS_INVALID;
+    if (mode == (uint8_t)APP_FACTORY_TEST_COLOR) {
+        if (param > (uint8_t)DEV_DISPLAY_COLOR_WHITE) return APP_FACTORY_STATUS_INVALID;
+        if (!dev_display_supports_color(dev_display_get(), (dev_display_color_t)param))
+            return APP_FACTORY_STATUS_INVALID;
+        return APP_FACTORY_STATUS_OK;
+    }
+    return (param == 0U) ? APP_FACTORY_STATUS_OK : APP_FACTORY_STATUS_INVALID;
+}
+
+/** @brief 取走显式模式请求（单消费者：工厂任务） */
+static bool _factory_take_mode_req(uint8_t *mode, uint8_t *param)
+{
+    if (!s_mode_req_pending) return false;
+    *mode  = s_mode_req_mode;
+    *param = s_mode_req_param;
+    s_mode_req_pending = false;
+    return true;
+}
 
 /* ---- 老化辅助 ---- */
 /** @brief 清屏（走**逻辑屏**：多卡时是整台设备，单卡时就是本卡）
@@ -131,7 +178,7 @@ static void _settle_test_key(void)
     uint32_t quiet_since = t0; /* "最近一次读到按下"的时刻；未按下则一直是 t0 */
 
     while (osKernelGetTickCount() - t0 < TEST_SETTLE_MAX_MS) {
-        if (s_factory_abort_req) break; /* 被要求中止：不再等静默窗，尽早让出 */
+        if (s_factory_abort_req || s_mode_req_pending) break; /* 被要求中止/切模式：尽早让出 */
         if (dev_key_get_state(DEV_KEY_TST)) {
             /* 仍按下（或释放回弹被读到）：静默窗重新起算 */
             quiet_since = osKernelGetTickCount();
@@ -145,27 +192,26 @@ static void _settle_test_key(void)
     _drain_test_tokens();
 }
 
-/** @brief 分步等待 TEST 按下，每步检查 abort 请求
+/** @brief 分步等待工厂事件（TEST/中止/显式模式请求），每步检查一次
  *
  *  **为什么分步**：`dev_key_wait_press(…, osWaitForever/3000)` 一睡到底 —— 协作式自退
- *  期间 `s_factory_abort_req` 置位也唤不醒它：老化那处最多再等 3000ms 超时，其余
- *  `osWaitForever` 处则**永远等不到**（除非用户恰好按键）。拆成 `FACTORY_POLL_STEP_MS`
- *  的小步后，abort 的**响应上界 = 一个步长**。
+ *  或模式请求置位也唤不醒它；拆成 `FACTORY_POLL_STEP_MS` 的小步后，响应上界 = 一个步长。
  *
- *  语义与原 API 一致：该等按键的照等（按到就返回 true），只是多了 abort 检查。
  *  @param timeout_ms `osWaitForever` = 一直等；否则累计最多等这么久
- *  @return true = 按到 TEST；false = 超时**或**被要求中止（调用方据 `s_factory_abort_req` 区分） */
-static bool _wait_press_or_abort(uint32_t timeout_ms)
+ *  @return 事件类型（超时返回 FACTORY_WAIT_TIMEOUT） */
+static factory_wait_event_t _factory_wait_event(uint32_t timeout_ms)
 {
     const uint32_t t0 = osKernelGetTickCount();
     for (;;) {
-        if (s_factory_abort_req) return false;
+        if (s_factory_abort_req) return FACTORY_WAIT_ABORT;
+        if (s_mode_req_pending) return FACTORY_WAIT_MODE_REQ;
         if (s_remote_press_pending) {
             s_remote_press_pending = false;
-            return true;
+            return FACTORY_WAIT_KEY;
         }
-        if (dev_key_wait_press(DEV_KEY_TST, FACTORY_POLL_STEP_MS)) return true;
-        if (timeout_ms != osWaitForever && (osKernelGetTickCount() - t0) >= timeout_ms) return false;
+        if (dev_key_wait_press(DEV_KEY_TST, FACTORY_POLL_STEP_MS)) return FACTORY_WAIT_KEY;
+        if (timeout_ms != osWaitForever && (osKernelGetTickCount() - t0) >= timeout_ms)
+            return FACTORY_WAIT_TIMEOUT;
     }
 }
 
@@ -210,6 +256,9 @@ static void _factory_cleanup(bool aborted)
  *  单卡时切分表只有一项、且矩形 == 整屏，逐卡渲染等价于旧的一整份居中。 */
 static void _show_program_code(void)
 {
+    char code[APP_FACTORY_CODE_LEN + 1U];
+    app_factory_cfg_get_program_code(code);
+
     const app_screen_layout_t *L = app_screen_layout();
     if (!L || L->count == 0) {
         /* 兜底：门面停用（显示未就绪/地址不在表里）时按整屏逻辑几何渲染一份，
@@ -221,8 +270,8 @@ static void _show_program_code(void)
             .w         = app_screen_rows(),
             .h         = app_screen_cols(),
             .color     = DEV_DISPLAY_COLOR_GREEN,
-            .text      = PROGRAM_CODE,
-            .len       = strlen(PROGRAM_CODE),
+            .text      = code,
+            .len       = APP_FACTORY_CODE_LEN,
             .font_size = APP_FONT_SIZE_16,
             .font_type = APP_FONT_TYPE_ST,
             .text_enc  = APP_FONT_ENC_UTF8,
@@ -245,8 +294,8 @@ static void _show_program_code(void)
             .w         = c->w,
             .h         = c->h,
             .color     = DEV_DISPLAY_COLOR_GREEN,
-            .text      = PROGRAM_CODE,
-            .len       = strlen(PROGRAM_CODE),
+            .text      = code,
+            .len       = APP_FACTORY_CODE_LEN,
             .font_size = APP_FONT_SIZE_16,
             .font_type = APP_FONT_TYPE_ST,
             .text_enc  = APP_FONT_ENC_UTF8,
@@ -313,6 +362,204 @@ static void _aging_fill_screen(app_font_size_t size, app_font_type_t type, const
 }
 
 /* ================================================================
+ *  老化轮播游标
+ * ================================================================ */
+
+static void _aging_state_reset(factory_aging_state_t *st)
+{
+    st->type_idx    = 0;
+    st->size_idx    = 0;
+    st->char_ptr    = AGING_TEXT;
+    st->initialized = true;
+}
+
+/** @brief 在当前游标处找可放下的字号；找不到返回 false（不改变已扫描游标） */
+static bool _aging_pick_valid_size(factory_aging_state_t *st)
+{
+    const uint16_t rows = app_screen_rows();
+    const uint16_t cols = app_screen_cols();
+    for (uint32_t guard = 0; guard < AGING_TYPE_COUNT * AGING_SIZE_COUNT; guard++) {
+        if (s_aging_sizes[st->size_idx] <= rows && s_aging_sizes[st->size_idx] <= cols)
+            return true;
+        if (++st->size_idx >= AGING_SIZE_COUNT) {
+            st->size_idx = 0;
+            st->type_idx = (uint8_t)((st->type_idx + 1U) % AGING_TYPE_COUNT);
+        }
+    }
+    return false;
+}
+
+/** @brief 渲染老化序列的下一帧并推进游标（3s 节奏由调用方等待） */
+static void _aging_render_next(factory_aging_state_t *st)
+{
+    if (!st->initialized) _aging_state_reset(st);
+    if (!_aging_pick_valid_size(st)) return;
+
+    const char *p       = st->char_ptr;
+    const uint8_t ch_len = ((uint8_t)*p >= 0xE0U) ? 3U : 1U;
+    char single_ch[4]   = {p[0], ch_len > 1 ? p[1] : 0, ch_len > 2 ? p[2] : 0, 0};
+
+    _aging_fill_screen(s_aging_sizes[st->size_idx], s_aging_types[st->type_idx], single_ch, ch_len);
+
+    p += ch_len;
+    if (*p == '\0') {
+        st->char_ptr = AGING_TEXT;
+        if (++st->size_idx >= AGING_SIZE_COUNT) {
+            st->size_idx = 0;
+            st->type_idx = (uint8_t)((st->type_idx + 1U) % AGING_TYPE_COUNT);
+        }
+    } else {
+        st->char_ptr = p;
+    }
+}
+
+/* ================================================================
+ *  旧版按键流程与显式模式
+ * ================================================================ */
+
+typedef enum {
+    LEGACY_RESULT_IDLE = 0, /**< 正常退出或 abort 收尾完成，回 IDLE */
+    LEGACY_RESULT_MODE_REQ, /**< 被显式模式请求打断，输出已收尾（未清屏） */
+} factory_legacy_result_t;
+
+/** @brief 旧版按键流程：SHOW_CODE → DEAD_PIXEL 逐色 → AGING */
+static factory_legacy_result_t _factory_run_legacy_flow(void)
+{
+    s_factory_active = true;
+    bool aborted     = false; /* abort 退出标记：供统一收尾区分"清不清屏" */
+
+    /* ===== 主从识别（并入"第一次按键"这一步）=====
+     * 用户定的口径：老化测试走 render API、而 render 已兼容级联，所以按主卡
+     * 一个键就能触发整设备老化 —— **不必区分老化与主副卡识别**。
+     *
+     * **只投递请求**：写身份记录要几十毫秒、发识别帧要占 s_tx_buf 并等 ACK（最长约
+     * 1s）——那些必须由**级联任务**做（s_tx_buf 与轮次都是它的）。 */
+#if BOARD_CASC_ENABLED
+    app_casc_claim_master();
+#endif
+
+    /* ===== SHOW_CODE ===== */
+    _drain_test_tokens();
+    dev_display_frame_begin(dev_display_get());
+    _clear_screen();
+    _show_program_code();
+    dev_display_frame_end(dev_display_get());
+
+    _settle_test_key();
+    factory_wait_event_t ev = _factory_wait_event(osWaitForever);
+    if (ev == FACTORY_WAIT_ABORT) {
+        aborted = true;
+        goto factory_done;
+    }
+    if (ev == FACTORY_WAIT_MODE_REQ) goto factory_mode_req;
+
+    /* ===== DEAD_PIXEL ===== */
+    osThreadSuspend(g_light_sensor_task_handle);
+    /* 亮度走**整屏**那个入口（级联下发），并会被最大亮度上限夹紧。 */
+    app_screen_set_brightness(7);
+    const dev_display_t *dsp = dev_display_get();
+    for (uint8_t c = (uint8_t)DEV_DISPLAY_COLOR_RED; c <= (uint8_t)DEV_DISPLAY_COLOR_WHITE; c++) {
+        if (!dev_display_supports_color(dsp, (dev_display_color_t)c)) continue;
+
+        app_screen_set_color_override(c);
+        app_render(&(app_render_cfg_t){
+            .type  = APP_RENDER_TYPE_FILL,
+            .x     = 0,
+            .y     = 0,
+            .color = (dev_display_color_t)c,
+        });
+        ev = _factory_wait_event(osWaitForever);
+        if (ev == FACTORY_WAIT_ABORT) {
+            aborted = true;
+            goto factory_done;
+        }
+        if (ev == FACTORY_WAIT_MODE_REQ) goto factory_mode_req;
+    }
+    app_screen_set_color_override(0xFF);
+
+    /* ===== AGING ===== */
+    osThreadResume(g_light_sensor_task_handle);
+    _settle_test_key();
+    if (s_factory_abort_req) {
+        aborted = true;
+        goto factory_done;
+    }
+    if (s_mode_req_pending) goto factory_mode_req;
+
+    factory_aging_state_t aging = {0};
+    for (;;) {
+        _aging_render_next(&aging);
+        ev = _factory_wait_event(3000);
+        if (ev == FACTORY_WAIT_TIMEOUT) continue;
+        if (ev == FACTORY_WAIT_KEY) goto factory_done; /* 正常退出：清屏 */
+        if (ev == FACTORY_WAIT_ABORT) {
+            aborted = true;
+            goto factory_done;
+        }
+        if (ev == FACTORY_WAIT_MODE_REQ) goto factory_mode_req;
+    }
+
+factory_done:
+    _factory_cleanup(aborted);
+    return LEGACY_RESULT_IDLE;
+
+factory_mode_req:
+    _factory_cleanup(true); /* 取消覆盖/恢复光感、不清屏，交给显式模式接手 */
+    return LEGACY_RESULT_MODE_REQ;
+}
+
+/** @brief 显式工厂测试模式：全屏纯色或老化，直到退出/切换/按键/中止 */
+static void _factory_run_explicit_mode(uint8_t mode, uint8_t param)
+{
+    s_factory_active = true;
+    factory_aging_state_t aging = {0};
+
+    for (;;) {
+        if (mode == (uint8_t)APP_FACTORY_TEST_COLOR) {
+            app_screen_set_color_override(param);
+            app_render(&(app_render_cfg_t){
+                .type  = APP_RENDER_TYPE_FILL,
+                .x     = 0,
+                .y     = 0,
+                .color = (dev_display_color_t)param,
+            });
+        } else {
+            app_screen_set_color_override(0xFF);
+            _aging_render_next(&aging);
+        }
+
+        const factory_wait_event_t ev = (mode == (uint8_t)APP_FACTORY_TEST_COLOR)
+                                            ? _factory_wait_event(osWaitForever)
+                                            : _factory_wait_event(3000);
+        if (ev == FACTORY_WAIT_TIMEOUT) continue;
+        if (ev == FACTORY_WAIT_ABORT) {
+            _factory_cleanup(true);
+            return;
+        }
+        if (ev == FACTORY_WAIT_KEY) {
+            _factory_cleanup(false);
+            return;
+        }
+        if (ev == FACTORY_WAIT_MODE_REQ) {
+            uint8_t new_mode = 0, new_param = 0;
+            if (!_factory_take_mode_req(&new_mode, &new_param)) continue;
+            if (new_mode == (uint8_t)APP_FACTORY_TEST_OFF) {
+                _factory_cleanup(false);
+                return;
+            }
+            if (_factory_validate_mode(new_mode, new_param) != APP_FACTORY_STATUS_OK) continue;
+            if (new_mode == (uint8_t)APP_FACTORY_TEST_AGING) {
+                factory_aging_state_t reset = {0};
+                aging = reset;
+            }
+            mode  = new_mode;
+            param = new_param;
+            continue;
+        }
+    }
+}
+
+/* ================================================================
  *  _factory_monitor_task
  * ================================================================ */
 
@@ -321,149 +568,44 @@ static void _factory_monitor_task(void *argument)
     (void)argument;
 
     for (;;) {
-        /* IDLE: 等待 TEST 激活。
-           **先等键稳定释放再挂起等待**：上一轮可能留下"按下"的尾随令牌 —— 尤其是
-           协作式自退（见 app_factory_mode_interrupt）把任务从半途放回本函数、重进 IDLE
-           时，裸的 `osWaitForever` 会立刻消费该令牌、跳过 IDLE 直接又进 SHOW_CODE。现场
-           表现为"上位机一来帧就随机重置成程序码"（见 _settle_test_key 的语义与上界）。 */
+        /* IDLE: 等待 TEST 激活或显式模式请求。
+           先等键稳定释放再挂起等待，避免上一轮尾随令牌误触发。 */
         _settle_test_key();
-        if (!_wait_press_or_abort(osWaitForever)) {
+        if (s_factory_abort_req) {
             /* IDLE 期 interrupt 因 !s_factory_active 直接返回，正常不会收到 abort；
                万一有陈旧标志就清掉重试，避免忙转。 */
             s_factory_abort_req = false;
             continue;
         }
 
-        s_factory_active = true;
-        bool aborted     = false; /* abort 退出标记：供统一收尾区分"清不清屏" */
-
-        /* ===== 主从识别（并入"第一次按键"这一步）=====
-         * 用户定的口径：老化测试走 render API、而 render 已兼容级联，所以按主卡
-         * 一个键就能触发整设备老化 —— **不必区分老化与主副卡识别**。
-         *
-         * **只投递请求**：写身份记录要几十毫秒、发识别帧要占 s_tx_buf 并等 ACK（最长约
-         * 1s）——那些必须由**级联任务**做（s_tx_buf 与轮次都是它的）。本任务是
-         * _factory_monitor_task，而 TEST 键只有它一个消费者，在这里投递不会冲突。 */
-#if BOARD_CASC_ENABLED
-        app_casc_claim_master();
-#endif
-
-        /* ===== SHOW_CODE ===== */
-        /* 进入本阶段先排空残留令牌（见 _drain_test_tokens 的说明）。
-           真正关键的一道在**渲染之后、等第二下之前**（下面的 _settle_test_key）——
-           因为残留多半是这次按压的抖动/回弹在渲染期间凑出来的第二、三个下降沿。 */
-        _drain_test_tokens();
-
-        /* 清屏与文字**都走逻辑屏**（多卡时是整台设备的屏，单卡时就是本卡）
-           —— 用实屏几何的话，内容会整块落到左上那一格（多卡时就是从卡那一格）。
-           两步**当成一帧**输出：中间不让 _scan_task 跑 prepare（见 dev_display.h）。 */
-        dev_display_frame_begin(dev_display_get());
-        _clear_screen();
-        /* 逐卡分带渲染：程序码落在每块实屏各自的矩形内居中，不再骑在 1×2 的缝上
-           （症状 B）。单卡时切分表只有一项、矩形 == 整屏，与旧行为等价。 */
-        _show_program_code();
-        dev_display_frame_end(dev_display_get());
-
-        /* **关键的一道"等键稳定释放"**：单单排空是**时点**操作，挡不住"调用之后才到"的
-           尾随边沿。渲染 SHOW_CODE 要读字库（SPI）、多卡时还要走级联，慢按（边沿间隔 >
-           去抖窗 50ms）的尾随沿正好落进"渲染 → 等第二下"这段窗口；它若被紧随的等待
-           消费，红色 DEAD_PIXEL 就当场盖掉程序码（症状 A）。所以这里不排空、而是等键
-           松开安静一小段 —— 见 _settle_test_key 的语义与上界。 */
-        _settle_test_key();
-        /* 安全点：SHOW_CODE 的 frame_begin/end 已闭合，此处无半途状态。
-           abort 时 helper 在一个轮询步长内返回 false → 交统一收尾。 */
-        if (!_wait_press_or_abort(osWaitForever)) {
-            aborted = true;
-            goto factory_done;
+        uint8_t req_mode = 0, req_param = 0;
+        if (_factory_take_mode_req(&req_mode, &req_param)) {
+            if (req_mode != (uint8_t)APP_FACTORY_TEST_OFF)
+                _factory_run_explicit_mode(req_mode, req_param);
+            continue;
         }
 
-        /* ===== DEAD_PIXEL ===== */
-        osThreadSuspend(g_light_sensor_task_handle);
-        /* 亮度走**整屏**那个入口：`dev_display_set_brightness` 只设本卡实屏，
-           从卡拿到的仍是每轮 IMAGE 里带的旧亮度 → 一块亮一块暗。
-           `app_screen_set_brightness` 本地 + 置"待下发"，由级联广播给从卡。 */
-        app_screen_set_brightness(7);
-        /* 逐色满屏点亮，清单**由本模组的颜色能力决定**（`dev_display_supports_color`）：
-           P20 只有 R/G 灯珠 → 红/绿/黄 三色，与旧硬编码清单逐项相同（3833024 行为不变）；
-           全彩模组（P10）→ 红/绿/黄/蓝/紫/青/白 七色全轮一遍（黑 = 灭，不点）。
-           旧清单是 P20 时代写死的三色 —— 在全彩模组上**蓝灯珠永远点不亮、坏点查不出来**，
-           死点检测会漏掉一整个通道。 */
-        const dev_display_t *dsp = dev_display_get();
-        for (uint8_t c = (uint8_t)DEV_DISPLAY_COLOR_RED; c <= (uint8_t)DEV_DISPLAY_COLOR_WHITE; c++) {
-            if (!dev_display_supports_color(dsp, (dev_display_color_t)c)) continue;
-
-            /* 颜色要**覆盖**：画布是 1bpp（只记亮/灭），颜色在协议里是逐卡给的
-               （来自切分表）—— 不覆盖的话纯色会全显示成每块屏自己的那个颜色。
-               覆盖之后两块屏一起按这个颜色亮（单卡就是本卡那块）。 */
-            app_screen_set_color_override(c);
-            app_render(&(app_render_cfg_t){
-                .type  = APP_RENDER_TYPE_FILL,
-                .x     = 0,
-                .y     = 0,
-                .color = (dev_display_color_t)c,
-            });
-            /* 每色等一次 TEST：技术员按一下换下一色（色数随模组能力可变）。
-               安全点：上面是单笔 FILL（无 frame 包裹），等待返回即已离开它。 */
-            if (!_wait_press_or_abort(osWaitForever)) {
-                aborted = true;
-                goto factory_done;
-            }
+        const factory_wait_event_t ev = _factory_wait_event(osWaitForever);
+        if (ev == FACTORY_WAIT_ABORT) {
+            s_factory_abort_req = false;
+            continue;
         }
-        app_screen_set_color_override(0xFF); /* 取消覆盖：后面的老化轮播用各卡自己的颜色 */
-
-        /* ===== AGING ===== */
-        osThreadResume(g_light_sensor_task_handle);
-
-        /* 进衰老轮播前等键稳定释放（原为一次时点排空，慢按挡不住，改成主动等）：
-           上面 DEAD_PIXEL 段用的是 osWaitForever，慢按的尾随沿会在"渲染第一个字 →
-           下面第一次 wait_press(…, 3000)"之间到达并被立刻消费 —— 表现为"只显示第一个
-           字就退出轮播并清屏"。等键松开安静一小段，让尾随沿先到、再被排空清掉。
-           见 _settle_test_key 的语义与上界。 */
-        _settle_test_key();
-        /* 安全点：settle 最多分步等 1s，abort 时会提前退出，此处无半途状态。 */
-        if (s_factory_abort_req) {
-            aborted = true;
-            goto factory_done;
+        if (ev == FACTORY_WAIT_MODE_REQ) {
+            if (_factory_take_mode_req(&req_mode, &req_param) &&
+                req_mode != (uint8_t)APP_FACTORY_TEST_OFF)
+                _factory_run_explicit_mode(req_mode, req_param);
+            continue;
         }
-
-        bool aging_exit = false;
-        for (uint8_t type_idx = 0; !aging_exit; type_idx = (type_idx + 1) % AGING_TYPE_COUNT) {
-            for (uint8_t size_idx = 0; size_idx < AGING_SIZE_COUNT; size_idx++) {
-                app_font_size_t fsize = s_aging_sizes[size_idx];
-                /* 字号能不能放下，判的是**逻辑屏**（多卡时整台设备更大，
-                   大字在上面才排得开） */
-                if (fsize > app_screen_rows() || fsize > app_screen_cols()) continue;
-
-                const char *ch_ptr = AGING_TEXT;
-                while (*ch_ptr) {
-                    uint8_t ch_len    = ((uint8_t)*ch_ptr >= 0xE0) ? 3 : 1;
-                    char single_ch[4] = {ch_ptr[0], ch_len > 1 ? ch_ptr[1] : 0,
-                                         ch_len > 2 ? ch_ptr[2] : 0, 0};
-
-                    _aging_fill_screen(fsize, s_aging_types[type_idx], single_ch, ch_len);
-
-                    /* 安全点：_aging_fill_screen 内部已 frame_end，渲染已完成，
-                       此处不在任何 app_render / frame 之内。 */
-                    if (_wait_press_or_abort(3000)) {
-                        aging_exit = true;
-                        break;
-                    }
-                    /* abort 而非超时：不再推进下一个字，交统一收尾（超时才继续）。 */
-                    if (s_factory_abort_req) {
-                        aborted = true;
-                        goto factory_done;
-                    }
-                    ch_ptr += ch_len;
+        if (ev == FACTORY_WAIT_KEY) {
+            if (_factory_run_legacy_flow() == LEGACY_RESULT_MODE_REQ) {
+                if (_factory_take_mode_req(&req_mode, &req_param)) {
+                    if (req_mode == (uint8_t)APP_FACTORY_TEST_OFF)
+                        _factory_cleanup(false);
+                    else
+                        _factory_run_explicit_mode(req_mode, req_param);
                 }
-                if (aging_exit) break;
             }
-            if (aging_exit) break;
         }
-
-    factory_done:
-        /* 统一收尾：正常退出（老化里按 TEST）与 abort 退出共用一条路径，
-           `aborted` 只决定是否清屏 —— 见 _factory_cleanup。 */
-        _factory_cleanup(aborted);
     }
 }
 
@@ -522,13 +664,26 @@ void app_factory_test_trigger(void)
     s_remote_press_pending = true;
 }
 
-/** @brief 接收事件监听：只有 IAP 的 0x00004B0C 不算“上位机让工厂测试退出”
+/** @brief 设置显式模式：先做参数/颜色能力校验，再投递给工厂任务执行 */
+app_factory_status_t app_factory_test_set_mode(uint8_t mode, uint8_t param)
+{
+    const app_factory_status_t st = _factory_validate_mode(mode, param);
+    if (st != APP_FACTORY_STATUS_OK) return st;
+    if (s_mode_req_pending) return APP_FACTORY_STATUS_BUSY;
+
+    s_mode_req_mode    = mode;
+    s_mode_req_param   = param;
+    s_mode_req_pending = true;
+    return APP_FACTORY_STATUS_OK;
+}
+
+/** @brief 接收事件监听：工厂控制命令由分发引擎按协议声明过滤，这里只处理其余上位机帧
  *
- *  0x0C 是远程按 TEST，本来就是工厂流程的一部分；其余任何有效帧仍维持原语义
- *  （协作式自退），否则每发一次 0x0C 都会把刚推进的测试打断。 */
+ *  具体哪些命令不触发中止由协议自身的控制命令分类决定（见 app_dispatch.h 的
+ *  `is_control_cmd`），本模块不再认识协议名或命令码。 */
 void app_factory_mode_rx_notify(const char *proto, uint32_t cmd)
 {
-    if (proto != NULL && strcmp(proto, "iap") == 0 && cmd == 0x00004B0CU)
-        return;
+    (void)proto;
+    (void)cmd;
     app_factory_mode_interrupt();
 }

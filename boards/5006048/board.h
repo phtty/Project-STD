@@ -13,7 +13,7 @@
 
 /* ---- IAP 配置记录是否存在 ----
  * 本板已切到 IAP 布局：主固件从 0x08040000 起，前 256KB 留给 Bootloader/Recovery，
- * Sector 1（0x08004000）作配置记录。三处必须一致（app_iap_cfg.c 有编译期断言守着）：
+ * Sector 1（0x08004000）作配置记录。三处必须一致（app_flash_cfg.c 有编译期断言守着）：
  *     board.ld   FLASH_ORIGIN           0x08040000
  *     本文件      BOARD_VECT_TAB_OFFSET  0x40000
  *     本文件      BOARD_HAS_IAP_RECORD    1

@@ -36,7 +36,7 @@
 #include "app_cdstd_cfg.h"
 #include "app_cdstd_cmd.h"
 #include "app_dispatch.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_light_sensor.h"
 #include "app_render.h"
 #include "app_screen.h"
@@ -113,7 +113,7 @@ static void net_stub_reset(void)
  *
  *  命令层（app_cdstd_cmd.c）直接用真的 —— 它的命令表、拼帧、CRC 都是被测对象；
  *  这里替身的是它的外部依赖：
- *    · app_cdstd_save_config / app_flash_iap_update_net_cfg：记录入参，便于断言；
+ *    · app_cdstd_save_config / app_flash_cfg_update_net_cfg：记录入参，便于断言；
  *    · pl_net_get_ip / app_udp_get_port：提供"运行态"假值（0xA6 的回落分支用）；
  *    · app_ccb_send / _send_to：把发出去的应答录下来（状态应答走 send、B6 走 send_to）。
  * ================================================================ */
@@ -135,7 +135,7 @@ static uint8_t  s_iap_mask[4];
 static uint8_t  s_iap_gw[4];
 static uint32_t s_iap_port;
 
-void app_flash_iap_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
+void app_flash_cfg_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
                                   uint32_t port)
 {
     s_iap_calls++;

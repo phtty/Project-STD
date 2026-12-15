@@ -31,14 +31,14 @@ STM32F407ZGTx（Cortex-M4F @168MHz，1MB Flash / 128KB SRAM / 64KB CCMRAM）**�
 C23，FreeRTOS v10.3.1 + CMSIS-RTOS V2，LwIP，`arm-none-eabi-gcc`。
 
 业务：**车道诱导屏 / VMS 情报板控制器** —— HUB75 LED 屏驱动 + 多协议通信
-（RS485 / RS232 / 以太网上的 IAP、LDI、RLS、CDSTD、CDSP、AH）+ **多控制卡级联显示**。
+（RS485 / RS232 / 以太网上的 FCTY、LDI、RLS、CDSTD、CDSP、AH）+ **多控制卡级联显示**。
 
 两块硬件（`boards/`）：
 
 | 板 | 屏 | 级联 | 画布 | 其它 |
 |---|---|---|---|---|
 | **3833024**（默认） | P20 16×8 → **128×32** | 1×1（单卡） | **关** | 有 IAP 记录、2×RS232、IO 控制、DIP 拨码 |
-| **5006048** | P15 64×8 → **128×32**，静态扫（P10 112×10 → 224×50 是备选，换 `board.mk` 一行） | **1×2**（主卡格在下） | **开** | 无 IAP 记录、无 RS232、无 DIP |
+| **5006048** | P15 64×8 → **128×32**，静态扫（P10 112×10 → 224×50 是备选，换 `board.mk` 一行） | **1×2**（主卡格在下） | **开** | 有 IAP 记录、无 RS232、无 DIP |
 
 ## 2. 构建 / 烧录 / 测试
 
@@ -64,7 +64,7 @@ make -j$(nproc) CONFIG=Release   # 另一套输出目录（CFLAGS 恒为 -Og -g�
 make -j$(nproc) TOOLCHAIN=clang  # 仅换编译器（链接仍走 arm-none-eabi-gcc）
 make clean                       # 删 build/<板>/<配置> 与 build/<板>/test（保留 compile_commands.json 再放回）
 
-make test                        # host 侧 36 个套件（见 §7）；第一条自动跑结构规则闸
+make test                        # host 侧 40 个套件（见 §7）；第一条自动跑结构规则闸
 make BOARD=5006048 test
 make lint                        # 只跑结构规则闸（秒级；规范见 docs/测试约定.md）
 make mutate MUT_ARGS="--suite test_cdstd --fail-on-alive"   # 变异闸（要求基线是绿的）
@@ -124,10 +124,14 @@ mcp__openocd__debug_continue(); mcp__openocd__debug_stop()
 Application/{Inc,Src}/              业务层（app_*）
 ├── Render/     app_render.*（字库渲染引擎）+ app_screen.*（整屏门面）
 │               └ app_screen_canvas.c / _status.c / _brightness.c（同模块的按职责拆分 TU）
-├── BIST/       app_test.*（硬件冒烟用例）、app_factory_test.*（出厂检测模式）、app_diag.c（运行时健康诊断）
-├── IAP/ LDI/ RLS/ P25RLS/ CASC/ CDSTD/ CDSP/ AH/ GZZH/ 九个协议（各有自己的目录；AH = AH/MQTT + AH/TCP）
+├── BIST/       app_test.*（硬件冒烟用例）、app_diag.c（运行时健康诊断）
+├── Factory/    app_factory_svc.*（工厂服务抽象）、app_factory_cfg.*（工厂配置记录）、
+│               app_factory_ctrl.c（组合根）、app_factory_test.*（出厂检测模式）
+├── Config/     app_flash_cfg.*（内部 Flash 系统配置记录；与 Bootloader/Recovery 共享 52B 布局）、
+│               app_cfg_sched.*（W25Qxx 尾部配置区调度器）
+├── FCTY/ LDI/ RLS/ P25RLS/ CASC/ CDSTD/ CDSP/ AH/ GZZH/ 九个协议（各有自己的目录；AH = AH/MQTT + AH/TCP）
 ├── Channel/    UDP / TCP server / TCP client / MQTT / RS485 传输通道
-└── 根          app_boot.c（RTOS 编排）、app_dispatch.c（分发引擎）、app_cfg_sched.c、app_key.c、app_light_sensor.c
+└── 根          app_boot.c（RTOS 编排）、app_dispatch.c（分发引擎）、app_key.c、app_light_sensor.c
 Device/                            设备层（dev_*）。**源按类别分目录** Display/ IO/ Network/ Storage/，
                                    头在 `Device/Inc/<类别>/` 下（如 `Device/Inc/Display/dev_display.h`）。
                                    ⚠️ 本层**没有** `Device/Src/`——是"类别目录"在源与头两侧镜像，不是 Inc/Src 镜像
@@ -137,7 +141,7 @@ Compiler/                          startup.c（C 写的 Reset_Handler + 自定�
 boards/<板>/                       board.h（板级 `BOARD_*` 事实）、board.mk（板级源清单）、Core/（CubeMX 生成）、
                                    Application|Device|Platform 下的覆盖文件、链接脚本
 test/                              host 测试套件，按被测对象分目录：kernel/ dispatch/ channel/
-                                   config/ protocol/ display/（布局与写法见 docs/测试约定.md §1.1）；
+                                   config/ protocol/ display/ factory/（布局与写法见 docs/测试约定.md §1.1）；
                                    stubs/（遮蔽真头文件的替身，含整套替身 host_p15/）、tools/（主机侧脚本）
 docs/                              命名约定.md（评审契约）、架构说明.md（设计理由与子系统细节）
 ```
@@ -223,21 +227,25 @@ docs/                              命名约定.md（评审契约）、架构说
 
 ## 7. 测试（host 侧，`make test`）
 
-36 个套件，在 `build/<板>/test/` 生成可执行文件；用 pthread 版 cmsis_os2 + `test/stubs/` 遮蔽真头文件，
+40 个套件，在 `build/<板>/test/` 生成可执行文件；用 pthread 版 cmsis_os2 + `test/stubs/` 遮蔽真头文件，
 带 ASan/UBSan。**它们跑在宿主机上，不碰硬件**：
 
 | 套件 | 覆盖 |
 |---|---|
 | `test_ring_buffer` | 环形缓冲区（含容量钳位） |
 | `test_dispatch` | 分发引擎（pcb/ccb、probe 4 态、帧投递） |
-| `test_probes` | IAP / LDI / RLS / GZZH / P25RLS 五个协议的探针 |
+| `test_probes` | FCTY / LDI / RLS / GZZH / P25RLS 五个协议的探针（含 FCTY 控制类命令分类） |
+| `test_fcty_cmd` | FCTY 协议族命令层：功能号分片（升级 0x00~0x0F / 工厂 0x20~0x24 / 其余忽略）、0x20~0x24 校验与应答、0x0C 不再触发 TEST、协议层只经 `app_factory_svc` 抽象访问业务 |
+| `test_fcty_loop` | FCTY 协议本地收发贯通：原始字节 → 真分发引擎 → 真探针 → 真任务 → 真命令层 → 应答帧抓包；升级 0x00~0x07 与工厂 0x20~0x24 全量、分段/粘包/坏 CRC 重同步/seq=0x5A/RS485 与 UDP 区分/内部 0x4C 门禁/接收监听过滤 |
+| `test_factory_cfg` | 工厂配置持久化（并入内部 Flash IAP 记录 v2）：程序编码/最大亮度加载与非法回落、先落盘再更新 RAM 的原子语义、写入记录时保留其他字段/保留位归零 |
+| `test_factory_test` | 出厂检测模式（Factory）：显式模式参数/颜色能力校验、单 pending 与 BUSY、协作式中止、收尾清屏差异、老化游标与字号门禁、SHOW_CODE 多卡分带渲染 |
 | `test_cfg_sched` | 配置记录调度器（块扫描、校验） |
-| `test_iap_cfg` | IAP 记录（走 RAM 假扇区；含跨模块访问器契约） |
+| `test_flash_cfg` | 系统配置记录（走 RAM 假扇区；含网络/工厂配置访问器契约、52B 布局与 CRC 覆盖、空/损坏重建） |
 | `test_ldi_0ah` | LDI 0AH 配置跨 IAP + LDI 两条记录 |
 | `test_isr_preinit` | initcall 之前的 ISR 安全 |
 | `test_font_lib` | 板级字库偏移表 |
 | `test_screen_canvas` | 整屏画布 vs 直写的像素等价、越界裁剪 |
-| `test_screen_brightness` | 整屏亮度与屏开关（期望值 / OE 门控 / 钳位 / 级联待下发取有效值 / 不冻结口径） |
+| `test_screen_brightness` | 整屏亮度与屏开关（期望值 / OE 门控 / 最大亮度上限钳位与恢复 / 级联待下发取有效值 / 不冻结口径） |
 | `test_screen_layout` | 切分表合成 + 按矩形抽带（逐位） |
 | `test_crc` | 硬件 CRC32（长度/对齐） |
 | `test_casc_frame` | 级联探针 4 态 / 地址 / 长度 |
@@ -262,7 +270,7 @@ docs/                              命名约定.md（评审契约）、架构说
 | `test_ah_tcp` | AH/TCP 参数口：探针四态（WAIT/FAKE/SKIP/READY）、0AH 字段合并/校验/落盘/RTC/静默丢弃、0BH 采集应答（31H/32H 模块长度） |
 | `test_ah_mqtt` | AH/MQTT 上电装配：主题前缀/4 条订阅/2 条上报主题、Client ID、Broker/凭据注入（空密码→NULL）、订阅登记失败不启动、探针按完整主题分类 |
 | `test_ah_mqtt_cmd` | AH/MQTT 命令层：32H 文字显示与 31H/未知类型分派、颜色/字号越界、超长/短帧防护、清屏 0/1/2/3、重启、对时（写 RTC/跳过/非法）与应答通知号回显 |
-| `test_p15_mapping` | P15 64×8 静态扫描的映射：像素 → BSRR 位流逐位等于老 `lamp_scan`（参照模型独立异写：老 fixBuf 字节布局 + 老发送序 + 老 `LED_Color` 枚举）；含 32 路引脚唯一性、点亮位数不变式、`scan` 384 步与 `set_row` 行地址。**只用 `test/stubs/host_p15/` 的专属替身，不走 `test/stubs/`**（要真的 `dev_display.h` 的 ops 虚表） |
+| `test_p15_mapping` | P15 64×8 静态扫描的映射（RG 双色）：像素 → BSRR 位流逐位等于老 `lamp_scan` 发送序（参照模型独立异写：老 fixBuf 32B/通道布局 + 字节 31→0 发送序）；含 32 路引脚唯一性、点亮位数不变式、`scan` 256 步与 `set_row` 行地址。**只用 `test/stubs/host_p15/` 的专属替身，不走 `test/stubs/`**（要真的 `dev_display.h` 的 ops 虚表） |
 
 **规范与三道闸**见 `docs/测试约定.md`：`make lint`（结构规则 R1~R11）/ `make mutate`（变异测试）/ 双板全绿。
 

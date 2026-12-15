@@ -2,7 +2,7 @@
  * @file    test_cfg_sched.c
  * @brief   配置调度器 host 单测 —— 记录归属、块位扫描、容量门槛、持久化往返
  *
- * 被测代码是生产源码本体（Application/Src/app_cfg_sched.c + Device/Storage/dev_cfg_record.c），
+ * 被测代码是生产源码本体（Application/Src/Config/app_cfg_sched.c + Device/Storage/dev_cfg_record.c），
  * 不做任何替换。存储侧用一块 RAM 假 Flash + dev_w25qxx_get() 桩，按 NOR 语义实现
  * （写 = 按位与，目标区间非 0xFF 则先擦整扇区），与 dev_w25qxx._write 的 RMW 同构 ——
  * 否则测不出真实的位翻转约束与扇区擦除影响。

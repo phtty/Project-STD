@@ -7,7 +7,7 @@
  *   · LDI 自己的配置，在 W25Qxx 尾部（走 app_cfg_sched → dev_cfg_record）
  *   · IAP 记录里的 net_cfg 镜像，在内部 Flash Sector 1（走 dev_flash_int）
  *
- * 两条记录各有测试（test_cfg_sched / test_iap_cfg），但**它们之间的关系**没有：
+ * 两条记录各有测试（test_cfg_sched / test_flash_cfg），但**它们之间的关系**没有：
  * 谁先谁后、一个失败另一个还写不写、回执里的状态字节反映的是哪一条。
  * 这几个问题恰好是现场踩过的坑 —— 0AH 报"设置成功"而上位机重启后拿到旧 IP，
  * 就是因为回执取自 LDI 那条、而镜像那条没跟上。
@@ -53,7 +53,7 @@
 #include "dev_flash_int.h"
 
 #include "../../Application/Src/LDI/app_ldi_cfg.c" /* 静态注册入口 */
-#include "../../Application/Src/IAP/app_iap_cfg.c" /* _iap_cfg_lock_init */
+#include "../../Application/Src/Config/app_flash_cfg.c" /* _flash_cfg_lock_init */
 #include "../../Application/Src/LDI/app_ldi_cmd.c" /* _ldi_cmd_set_ip 与 cmd_set_ip_t（后者在 .c 内定义） */
 
 /* pl_flash 替身的控制接口（test/stubs/pl_flash_stub.c） */
@@ -128,7 +128,7 @@ static int rsp_status(void)
  *  · W25Qxx（LDI 记录）：普通 RAM 即可，cfg_sched 走的是偏移寻址
  *  · 内部 Flash（IAP 记录）：**必须落在 32 位可寻址区** ——
  *    dev_flash_int_t.base_addr 是 uint32_t，64 位宿主机上直接塞指针会被截断
- *    （同 test_iap_cfg.c 的说明）
+ *    （同 test_flash_cfg.c 的说明）
  * ================================================================ */
 
 #define FAKE_CAP (32U * 1024U * 1024U) /* 必须过 cfg_sched 的容量门槛 */
@@ -375,16 +375,16 @@ static void env_setup(void)
     memset(s_int, 0xFF, FAKE_SECTOR_SIZE);
     s_int_base = (uint32_t)(uintptr_t)s_int;
 
-    dev_flash_int_t *st = (dev_flash_int_t *)app_flash_iap_get_storage();
+    dev_flash_int_t *st = (dev_flash_int_t *)app_flash_cfg_get_storage();
     st->base_addr       = s_int_base;
     st->base.ops          = &g_flash_int_ops;
-    g_iap_sys_info            = (app_flash_iap_sys_info_t *)(uintptr_t)s_int_base;
+    g_flash_cfg_sys_info            = (app_flash_cfg_sys_info_t *)(uintptr_t)s_int_base;
 
     pl_flash_stub_set_region(s_int_base, FAKE_SECTOR_SIZE);
     pl_flash_stub_reset();
 
     /* 补上固件里由 initcall 做的初始化（host 上不跑 initcall） */
-    if (!s_lock) _iap_cfg_lock_init();
+    if (!s_lock) _flash_cfg_lock_init();
     _app_flash_ldi_cfg_register();
 
     /* g_ldi_ctx 来自 app_ldi.c —— 用真实的那一份，不自己造 */
@@ -424,7 +424,7 @@ static const uint8_t IP_B[4]   = {10, 20, 30, 41};
 /** @brief 从 IAP 记录里读回 net_cfg 并比对 */
 static bool iap_mirror_is(const uint8_t ip[4], uint16_t port)
 {
-    const app_flash_iap_sys_info_t *r = (const app_flash_iap_sys_info_t *)s_int;
+    const app_flash_cfg_sys_info_t *r = (const app_flash_cfg_sys_info_t *)s_int;
     return memcmp(r->net_cfg.ip, ip, 4) == 0 && r->net_cfg.port == port;
 }
 
@@ -678,7 +678,7 @@ static void case_ctrl_ea_flat_untouched(void)
  *  分板：本板有没有 IAP 记录区
  *
  *  下面四个用例都建立在"0AH 会把新值同时写进两条记录"之上。直烧板
- *  （BOARD_HAS_IAP_RECORD 0）的 0x08004000 落在固件映像内部，app_iap_cfg.c 的
+ *  （BOARD_HAS_IAP_RECORD 0）的 0x08004000 落在固件映像内部，app_flash_cfg.c 的
  *  擦/写原语被整体短路 —— 镜像那条根本不存在，四个用例全部不成立。
  *
  *  本板要守的是短路**在 0AH 这条路径上**也成立：0AH 是写这条记录的两个入口之一
@@ -695,12 +695,12 @@ static void case_0ah_leaves_internal_flash_alone(void)
     env_setup();
 
     /* 记录区先塞一份有效记录，让"若短路失效就会真的去擦写"成为可达路径 */
-    app_flash_iap_sys_info_t good;
+    app_flash_cfg_sys_info_t good;
     memset(&good, 0, sizeof good);
-    good.magic      = APP_FLASH_IAP_MAGIC;
-    good.update_status = APP_FLASH_IAP_UPDATED;
-    good.config_crc = _iap_cfg_crc(&good);
-    memcpy((void *)g_iap_sys_info, &good, sizeof good);
+    good.magic      = APP_FLASH_CFG_MAGIC;
+    good.update_status = APP_FLASH_CFG_UPDATED;
+    good.config_crc = _flash_cfg_crc(&good);
+    memcpy((void *)g_flash_cfg_sys_info, &good, sizeof good);
     pl_flash_stub_reset();
 
     cmd_set_ip_t req;
@@ -709,7 +709,7 @@ static void case_0ah_leaves_internal_flash_alone(void)
 
     CHECK_MSG(pl_flash_stub_erase_count() == 0, "0AH 擦了内部 Flash %d 次 —— 会擦掉固件自身",
               pl_flash_stub_erase_count());
-    CHECK_MSG(memcmp((void *)g_iap_sys_info, &good, sizeof good) == 0, "0AH 改动了内部 Flash 内容");
+    CHECK_MSG(memcmp((void *)g_flash_cfg_sys_info, &good, sizeof good) == 0, "0AH 改动了内部 Flash 内容");
 
     /* LDI 自己那条记录照常写 —— 短路不该把 0AH 整条路径带停 */
     CHECK_MSG(ldi_record_is(IP_A, PORT), "LDI 记录没写进去，短路把 0AH 也挡住了");
@@ -722,7 +722,7 @@ static void case_0ah_leaves_internal_flash_alone(void)
 /* ================================================================
  *  app_ldi_ctx_init 的 else 分支：W25Qxx 无配置 → 必须调 pl_net_set_ip
  *
- *  "漏调通知"缺陷的守卫。直烧板上 IAP 记录区不存在（app_iap_get_net_cfg 恒 false），
+ *  "漏调通知"缺陷的守卫。直烧板上 IAP 记录区不存在（app_flash_cfg_get_net_cfg 恒 false），
  *  else 分支用运行态默认值，但**仍必须**把这个决定应用到运行态并触发 IP 变更监听，
  *  否则 LDI 报的 / 实际运行的 / IAP 记录三者漂移。
  *  反向验证：删掉 else 分支里的 pl_net_set_ip，本用例立刻变红（s_set_ip_calls 为 0）。
@@ -866,7 +866,7 @@ static void case_ctx_init_else_adopts_iap_and_notifies(void)
     env_setup();
 
     /* 只写 IAP 记录，W25Qxx 保持空 → 逼出 else 分支 */
-    app_flash_iap_update_net_cfg(IP_A, MASK, GW, PORT);
+    app_flash_cfg_update_net_cfg(IP_A, MASK, GW, PORT);
     CHECK(iap_mirror_is(IP_A, PORT));
 
     app_ldi_ctx_init(&g_ldi_ctx);

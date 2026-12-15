@@ -11,7 +11,7 @@
 #include "app_render.h"
 #include "app_light_sensor.h"
 #include "app_rls_pic.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_tcp_server.h"
 #include "pl_net.h"
 #include "bcc_utils.h"
@@ -302,10 +302,10 @@ static void _rls_cmd_set_ip(app_ccb_t *ccb, void *data, uint16_t data_len)
     const app_rls_net_cfg_t *cfg = (const app_rls_net_cfg_t *)data;
 
     uint32_t port = app_tcp_server_get_port();
-    app_flash_iap_net_cfg_t rec;
-    if (app_iap_get_net_cfg(&rec)) port = rec.port;
+    app_flash_cfg_net_cfg_t rec;
+    if (app_flash_cfg_get_net_cfg(&rec)) port = rec.port;
 
-    app_flash_iap_update_net_cfg(cfg->ip, cfg->mask, cfg->gw, port);
+    app_flash_cfg_update_net_cfg(cfg->ip, cfg->mask, cfg->gw, port);
 
     printf("[rls] 设置 IP %u.%u.%u.%u / %u.%u.%u.%u / %u.%u.%u.%u：已写入 IAP 记录，重启后生效\n",
            (unsigned)cfg->ip[0], (unsigned)cfg->ip[1], (unsigned)cfg->ip[2], (unsigned)cfg->ip[3],

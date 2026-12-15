@@ -26,7 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_light_sensor.h"
 #include "app_render.h"
 #include "app_rls.h"
@@ -140,7 +140,7 @@ void pl_net_get_ip(uint8_t ip[4], uint8_t mask[4], uint8_t gw[4])
     memcpy(gw, s_net_gw, 4);
 }
 
-static app_flash_iap_net_cfg_t s_iap_rec;
+static app_flash_cfg_net_cfg_t s_iap_rec;
 static bool                    s_iap_rec_valid;
 static uint8_t                 s_iap_new_ip[4];
 static uint8_t                 s_iap_new_mask[4];
@@ -149,7 +149,7 @@ static uint32_t                s_iap_new_port;
 static int                     s_iap_upd_cnt;
 static uint16_t                s_tcp_port = 10028;
 
-bool app_iap_get_net_cfg(app_flash_iap_net_cfg_t *out)
+bool app_flash_cfg_get_net_cfg(app_flash_cfg_net_cfg_t *out)
 {
     if (!s_iap_rec_valid) return false;
 
@@ -157,7 +157,7 @@ bool app_iap_get_net_cfg(app_flash_iap_net_cfg_t *out)
     return true;
 }
 
-void app_flash_iap_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
+void app_flash_cfg_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
                                   uint32_t port)
 {
     s_iap_upd_cnt++;

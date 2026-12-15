@@ -124,10 +124,20 @@ typedef app_pcb_probe_state_t (*app_pcb_probe_fn_t)(app_pcb_t *self, const app_c
  *  不提供（监听方按"有指令"处理即可）。 */
 typedef uint32_t (*app_pcb_rx_cmd_fn_t)(const uint8_t *frame, uint16_t len);
 
+/** @brief 判断某个命令是否为本协议的"控制类命令"（不通知接收事件监听）
+ *
+ *  有些协议命令本身就是工厂测试控制的一部分（亮度/颜色/写程序码/远程 TEST 等），
+ *  收到它们不应把正在进行的工厂测试中止；由协议自己按命令码判断并声明，框架与
+ *  业务监听方都不需要认识具体协议名。返回 true 表示不通知监听。
+ *  @param cmd 完整命令码
+ *  @return true = 控制类命令，抑制接收事件监听 */
+typedef bool (*app_pcb_is_control_fn_t)(uint32_t cmd);
+
 /** @brief 协议虚表 —— 追加新方法时不影响已有协议 */
 typedef struct app_pcb_ops {
     app_pcb_probe_fn_t probe; /**< 探测并分类一帧 */
     app_pcb_rx_cmd_fn_t cmd_of; /**< 可选：从完整帧取业务命令码；nullptr = 不提供 */
+    app_pcb_is_control_fn_t is_control_cmd; /**< 可选：命令是否抑制接收事件监听 */
 } app_pcb_ops_t;
 
 /** @brief 协议控制块（基类）— 协议模块静态持有 */
@@ -185,7 +195,7 @@ typedef struct {
     uint16_t   data_len; /**< 帧字节数 */
     uint8_t    aux; /**< 探针给出的协议层分类（命令码等），框架原样带给协议任务 */
     /* 4 字节对齐：探针会把该暂存区直接 cast 成含 uint32 字段的帧结构体
-     * （如 app_iap_frame_t）访问，未对齐的字访问在 Cortex-M4 上要么变慢要么触发异常。
+     * （如 app_fcty_frame_t）访问，未对齐的字访问在 Cortex-M4 上要么变慢要么触发异常。
      * 加该属性后 offsetof(data) == 8 == sizeof(app_dispatch_msg_t)；
      * aux 落在 data_len 之后的填充字节里，不增加 sizeof。 */
     __attribute__((aligned(4))) uint8_t data[]; /**< 帧数据（4 字节对齐）*/
@@ -193,13 +203,13 @@ typedef struct {
 
 /* ---- 接收事件监听：框架以注册方式通知，不直接依赖任何业务模块 ---- */
 
-/** @brief 接收事件监听回调 —— 收到一条有效帧时触发一次
+/** @brief 接收事件监听回调 —— 收到一条有效上位机指令帧时触发一次
  *
- *  @param proto 帧所属协议名（如 "iap"）
+ *  @param proto 帧所属协议名（如 "fcty"）
  *  @param cmd   该协议给出的完整命令码；协议未提供时为 0
  *
- *  带 protocol + cmd 是为了让监听方能把"远程注入 TEST"这类命令放行，其余仍按
- *  “上位机来指令”处理。 */
+ *  协议可通过 `app_pcb_ops_t.is_control_cmd` 声明自己的控制类命令（如工厂测试控制），
+ *  框架对这类命令不触发监听；监听方无需认识具体协议名或命令码。 */
 typedef void (*app_dispatch_rx_listener_fn_t)(const char *proto, uint32_t cmd);
 
 /* ---- 调度上下文 ---- */

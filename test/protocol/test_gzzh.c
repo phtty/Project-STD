@@ -24,7 +24,7 @@
 
 #include "app_gzzh.h"
 #include "app_gzzh_cmd.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_render.h"
 #include "app_screen.h"
 
@@ -144,7 +144,7 @@ static uint8_t  s_net_gw[4];
 static uint32_t s_net_port;
 static int      s_net_upd_cnt;
 
-void app_flash_iap_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
+void app_flash_cfg_update_net_cfg(const uint8_t ip[4], const uint8_t mask[4], const uint8_t gw[4],
                                   uint32_t port)
 {
     s_net_upd_cnt++;

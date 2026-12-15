@@ -10,7 +10,7 @@
 #include "pl_net.h"
 
 #include "app_cdstd_cfg.h"
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_udp.h"
 #include "app_rs485.h"
 #include "app_screen.h"
@@ -355,7 +355,7 @@ static void _cdstd_set_ip(app_ccb_t *ccb, void *data, uint16_t data_len)
             status = 0x30;
 
         uint16_t port = (uint16_t)(info->port[0] << 8) | (uint8_t)(info->port[1]);
-        app_flash_iap_update_net_cfg(info->ip, info->mask, info->gw, port);
+        app_flash_cfg_update_net_cfg(info->ip, info->mask, info->gw, port);
     } while (false);
 
     _cdstd_build_reply(ccb, 0xB5, &status, sizeof(status));

@@ -34,7 +34,9 @@ CompileFlags:
         - -std=gnu23
         - -Itest/stubs
         - -IApplication/Inc
-        - -IApplication/Inc/IAP
+        - -IApplication/Inc/FCTY
+        - -IApplication/Inc/Factory
+        - -IApplication/Inc/Config
         - -IApplication/Inc/LDI
         - -IApplication/Inc/RLS
         - -IApplication/Inc/Channel

@@ -49,7 +49,9 @@ INC_DIRS = \
 	-I $(BOARD_DIR)/Device/Inc \
 	-I $(BOARD_DIR)/Application/Inc \
 	-I Application/Inc \
-	-I Application/Inc/IAP \
+	-I Application/Inc/FCTY \
+	-I Application/Inc/Factory \
+	-I Application/Inc/Config \
 	-I Application/Inc/LDI \
 	-I Application/Inc/RLS \
 	-I Application/Inc/AH \
@@ -317,11 +319,10 @@ SRC_DEVICE = \
 # Application (Project_STD 新模块，resend app_* 等 Phase 7 集成后加入)
 SRC_APPLICATION = \
 	Application/Src/BIST/app_test.c \
-	Application/Src/BIST/app_factory_test.c \
 	Application/Src/app_boot.c \
 	Application/Src/app_dispatch.c \
 	Application/Src/Render/app_render.c \
-	Application/Src/app_cfg_sched.c \
+	Application/Src/Config/app_cfg_sched.c \
 	Application/Src/Render/app_screen.c \
 	Application/Src/Render/app_screen_canvas.c \
 	Application/Src/Render/app_screen_status.c \
@@ -330,9 +331,14 @@ SRC_APPLICATION = \
 	Application/Src/BIST/app_diag.c \
 	Application/Src/app_key.c \
 	Application/Src/app_light_sensor.c \
-	Application/Src/IAP/app_iap.c \
-	Application/Src/IAP/app_iap_cmd.c \
-	Application/Src/IAP/app_iap_cfg.c \
+	Application/Src/Config/app_flash_cfg.c \
+	Application/Src/Factory/app_factory_svc.c \
+	Application/Src/Factory/app_factory_cfg.c \
+	Application/Src/Factory/app_factory_ctrl.c \
+	Application/Src/Factory/app_factory_test.c \
+	Application/Src/FCTY/app_fcty.c \
+	Application/Src/FCTY/app_fcty_cmd.c \
+	Application/Src/FCTY/app_fcty_factory_cmd.c \
 	Application/Src/LDI/app_ldi.c \
 	Application/Src/LDI/app_ldi_cmd.c \
 	Application/Src/LDI/app_ldi_cfg.c \
@@ -469,7 +475,9 @@ TEST_INC     = \
 	-I $(BOARD_DIR)/Device/Inc \
 	-I $(BOARD_DIR)/Application/Inc \
 	-I Application/Inc \
-	-I Application/Inc/IAP \
+	-I Application/Inc/FCTY \
+	-I Application/Inc/Factory \
+	-I Application/Inc/Config \
 	-I Application/Inc/LDI \
 	-I Application/Inc/RLS \
 	-I Application/Inc/CASC \
@@ -510,13 +518,13 @@ TEST_DISPATCH_SRCS = \
 	Platform/Src/pl_task.c \
 	Kernel/Src/ring_buffer.c
 
-# 套件三：协议探针（IAP / LDI / RLS 真探针，各自独立 TU）
+# 套件三：协议探针（FCTY / LDI / RLS 真探针，各自独立 TU）
 TEST_PROBES_SRCS = \
 	test/stubs/os_stub.c \
 	test/stubs/pl_crc_stub.c \
 	test/dispatch/test_probes.c \
 	Platform/Src/pl_task.c \
-	Application/Src/IAP/app_iap.c \
+	Application/Src/FCTY/app_fcty.c \
 	Application/Src/LDI/app_ldi.c \
 	Application/Src/RLS/app_rls.c \
 	Application/Src/GZZH/app_gzzh.c \
@@ -535,27 +543,27 @@ TEST_CFG_SCHED_SRCS = \
 	test/stubs/os_stub.c \
 	test/config/test_cfg_sched.c \
 	Device/Storage/dev_cfg_record.c \
-	Application/Src/app_cfg_sched.c \
+	Application/Src/Config/app_cfg_sched.c \
 	Kernel/Src/crc_utils.c
 
 # 套件五：IAP 记录（内部 Flash Sector 1）
 # pl_flash_stub 把内部 Flash 换成 RAM —— 掉电时序在真机上构造不出来。
 # os_stub 提供那把串行化用的互斥量（pthread 实现）。
-# 注意：**不要**把 Application/Src/IAP/app_iap_cfg.c 列进来 —— 测试文件直接
-# include 了它的实现 TU（为了调用 static 的 _iap_cfg_lock_init，host 上
+# 注意：**不要**把 Application/Src/Config/app_flash_cfg.c 列进来 —— 测试文件直接
+# include 了它的实现 TU（为了调用 static 的 _flash_cfg_lock_init，host 上
 # sw_dev_initcall 不执行），重复编译会符号重定义。
-TEST_IAP_CFG_SRCS = \
+TEST_FLASH_CFG_SRCS = \
 	test/stubs/os_stub.c \
 	test/stubs/pl_crc_stub.c \
 	test/stubs/pl_flash_stub.c \
-	test/config/test_iap_cfg.c \
+	test/config/test_flash_cfg.c \
 	Device/Storage/dev_flash_int.c
 
 # 被测试文件 #include 的实现 TU：**不参与编译，但必须参与依赖**。
 # 它们不在任何 TEST_*_SRCS 里（列进去会符号重定义），于是 make 看不见它们 ——
 # 改了被测源码测试不会重编，跑的还是旧二进制，"反向验证"会得到假的绿。
 # 用单独的规则行把它们挂成依赖，配方里则显式列 SRCS（不能用 $^，那会把它们也编进去）。
-# 目前两处：test_cfg_sched ← app_ldi_cfg.c、test_iap_cfg ← app_iap_cfg.c，
+# 目前两处：test_cfg_sched ← app_ldi_cfg.c、test_flash_cfg ← app_flash_cfg.c，
 # 各自的依赖行分别写在对应的规则下面。
 
 # 套件六：LDI 0AH 跨两条记录的交互
@@ -568,7 +576,7 @@ TEST_LDI_0AH_SRCS = \
 	test/config/test_ldi_0ah.c \
 	Device/Storage/dev_flash_int.c \
 	Device/Storage/dev_cfg_record.c \
-	Application/Src/app_cfg_sched.c \
+	Application/Src/Config/app_cfg_sched.c \
 	Application/Src/LDI/app_ldi.c \
 	Application/Src/LDI/app_vms_ctrl.c \
 	Kernel/Src/crc_utils.c \
@@ -785,6 +793,31 @@ TEST_P25RLS_SRCS = \
 # 用例 TU-include Application/Src/P25RLS/app_p25rls_pic.c（s_rec 与加载回调都是 static）。
 TEST_P25RLS_PIC_SRCS = test/protocol/test_p25rls_pic.c test/stubs/os_stub.c
 
+# 套件：FCTY 工厂测试协议族命令层（功能号分片 / 0x20~0x24 / 抽象服务注入）
+# 真实生产 TU 为 app_fcty_cmd.c、app_fcty_factory_cmd.c 与 Factory/app_factory_svc.c；
+# 升级子集与平台依赖用记录型桩；业务侧由套件注册假服务观察参数。
+TEST_FCTY_CMD_SRCS = \
+	test/stubs/os_stub.c \
+	test/stubs/pl_crc_stub.c \
+	test/protocol/test_fcty_cmd.c \
+	Application/Src/Factory/app_factory_svc.c \
+	Application/Src/FCTY/app_fcty_cmd.c \
+	Application/Src/FCTY/app_fcty_factory_cmd.c
+
+# 套件：FCTY 协议收发贯通（原始字节 → 分发引擎 → 探针 → 任务 → 命令层 → 应答帧）
+# 用例 TU-include app_fcty.c（init/任务队列/探针是 static，外部够不着），
+# 其余生产 TU（app_dispatch / 命令层 / 服务抽象）原样编译；只替身通道与平台/存储依赖。
+TEST_FCTY_LOOP_SRCS = \
+	test/stubs/os_stub.c \
+	test/stubs/pl_crc_stub.c \
+	test/protocol/test_fcty_loop.c \
+	Platform/Src/pl_task.c \
+	Kernel/Src/ring_buffer.c \
+	Application/Src/app_dispatch.c \
+	Application/Src/FCTY/app_fcty_cmd.c \
+	Application/Src/FCTY/app_fcty_factory_cmd.c \
+	Application/Src/Factory/app_factory_svc.c
+
 # 套件：TCP 服务器通道（实例 API / 发送门禁 / conn 生命周期 / manage 循环）
 # app_tcp_server.c 依赖 LwIP 的 netconn/netbuf 与 struct tcp_pcb 字段（keepalive 契约），
 # 所以本套件用**真的 LwIP 头文件**，只把 netconn 的行为换成脚本（见测试文件内的替身）。
@@ -818,6 +851,16 @@ TEST_RLS_PIC_SRCS = \
 	test/protocol/test_rls_pic.c \
 	test/stubs/os_stub.c
 
+# 套件：工厂配置持久化（程序编码 + 最大亮度；TU-include 生产实现，调度器为记录桩）
+TEST_FACTORY_CFG_SRCS = \
+	test/factory/test_factory_cfg.c \
+	test/stubs/os_stub.c
+
+# 套件：出厂检测模式（显式颜色/老化/退出 + 参数校验/老化游标/收尾；TU-include 生产实现）
+TEST_FACTORY_TEST_SRCS = \
+	test/stubs/os_stub.c \
+	test/factory/test_factory_test.c
+
 # 注意：新加套件时**必须同时**加进上面的依赖列表**和**下面的运行段。
 # 只加依赖的话 make 会编它但永远不跑 —— 看起来像覆盖了，实际一条断言都没执行。
 # 这两处由 lint（R1）机器检查：三处登记不一致会直接报违规，别再靠人记。
@@ -833,7 +876,7 @@ lint:
 # ---- 变异测试（第二道闸，手动跑）----
 # 故意往生产源码里注入缺陷，看套件能否发现（见 test/mutate.py 文件头的不变量）。
 # 它会**临时改写** Application/** 下的生产源码再还原，不要与并行构建同时跑。
-# 已登记套件：test_iap_cfg（IAP/Flash）、test_cdstd（CDSTD A1/A3）；默认 test_iap_cfg。
+# 已登记套件：test_flash_cfg（IAP/Flash）、test_cdstd（CDSTD A1/A3）；默认 test_flash_cfg。
 # 参数透传示例：make mutate MUT_ARGS="--suite test_cdstd --fail-on-alive"
 mutate:
 	python3 test/mutate.py $(MUT_ARGS)
@@ -841,7 +884,7 @@ mutate:
 .PHONY: lint mutate
 
 test: lint $(TEST_BUILD)/test_ring_buffer $(TEST_BUILD)/test_dispatch $(TEST_BUILD)/test_probes \
-      $(TEST_BUILD)/test_cfg_sched $(TEST_BUILD)/test_iap_cfg $(TEST_BUILD)/test_ldi_0ah \
+      $(TEST_BUILD)/test_cfg_sched $(TEST_BUILD)/test_flash_cfg $(TEST_BUILD)/test_ldi_0ah \
       $(TEST_BUILD)/test_isr_preinit $(TEST_BUILD)/test_font_lib \
       $(TEST_BUILD)/test_screen_canvas $(TEST_BUILD)/test_crc \
       $(TEST_BUILD)/test_casc_frame $(TEST_BUILD)/test_screen_layout \
@@ -854,6 +897,8 @@ test: lint $(TEST_BUILD)/test_ring_buffer $(TEST_BUILD)/test_dispatch $(TEST_BUI
       $(TEST_BUILD)/test_p15_mapping $(TEST_BUILD)/test_rls \
       $(TEST_BUILD)/test_rls_pic $(TEST_BUILD)/test_gzzh \
       $(TEST_BUILD)/test_p25rls $(TEST_BUILD)/test_p25rls_pic \
+      $(TEST_BUILD)/test_fcty_cmd $(TEST_BUILD)/test_fcty_loop \
+      $(TEST_BUILD)/test_factory_cfg $(TEST_BUILD)/test_factory_test \
       $(TEST_BUILD)/test_tcp_server \
       $(TEST_BUILD)/test_tcp_client $(TEST_BUILD)/test_udp $(TEST_BUILD)/test_mqtt \
       $(TEST_BUILD)/test_display_base
@@ -866,11 +911,23 @@ test: lint $(TEST_BUILD)/test_ring_buffer $(TEST_BUILD)/test_dispatch $(TEST_BUI
 	@echo "──── 协议探针 ────"
 	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_probes
 	@echo ""
+	@echo "──── FCTY 命令层 ────"
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_fcty_cmd
+	@echo ""
+	@echo "──── FCTY 协议收发贯通 ────"
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_fcty_loop
+	@echo ""
+	@echo "──── 工厂配置持久化 ────"
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_factory_cfg
+	@echo ""
+	@echo "──── 出厂检测模式 ────"
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_factory_test
+	@echo ""
 	@echo "──── 配置调度器 ────"
 	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_cfg_sched
 	@echo ""
 	@echo "──── IAP 记录 ────"
-	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_iap_cfg
+	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_flash_cfg
 	@echo ""
 	@echo "──── LDI 0AH 跨记录 ────"
 	@ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 $(TEST_BUILD)/test_ldi_0ah
@@ -1047,7 +1104,7 @@ $(TEST_BUILD)/test_casc_frame: $(TEST_CASC_FRAME_SRCS)
 
 # **必须单独挂依赖**：用例 TU-include 了 app_casc.c，它不在 SRCS 里，
 # make 看不见 —— 不挂这行的话改了被测源码测试不重编，跑的是旧二进制。
-# （同 test_cfg_sched / test_iap_cfg / test_ldi_0ah / test_screen_canvas 的那几条。）
+# （同 test_cfg_sched / test_flash_cfg / test_ldi_0ah / test_screen_canvas 的那几条。）
 $(TEST_BUILD)/test_casc_frame: Application/Src/CASC/app_casc.c
 
 # 同上：用例 TU-include 了 app_screen.c、app_screen_canvas.c、app_screen_status.c
@@ -1116,7 +1173,7 @@ $(TEST_BUILD)/test_cdstd: $(TEST_CDSTD_SRCS)
 $(TEST_BUILD)/test_cdstd: Application/Src/CDSTD/app_cdstd.c \
 	Application/Src/CDSTD/app_cdstd_cmd.c \
 	Application/Inc/CDSTD/app_cdstd.h Application/Inc/CDSTD/app_cdstd_cmd.h \
-	Application/Inc/CDSTD/app_cdstd_cfg.h Application/Inc/IAP/app_iap_cfg.h
+	Application/Inc/CDSTD/app_cdstd_cfg.h Application/Inc/Config/app_flash_cfg.h
 
 # 同上：用例 TU-include 了 app_cdsp.c / app_cdsp_cmd.c，改源码必须重编。
 $(TEST_BUILD)/test_cdsp: $(TEST_CDSP_SRCS)
@@ -1141,7 +1198,7 @@ $(TEST_BUILD)/test_ah_cfg: $(TEST_AH_CFG_SRCS)
 
 # 用例 TU-include 实现 TU：不参与编译，但必须挂依赖（否则改源码不重编，跑旧二进制）
 $(TEST_BUILD)/test_ah_cfg: Application/Src/AH/app_ah_cfg.c Application/Inc/AH/app_ah.h \
-	Application/Inc/AH/app_ah_cfg.h Application/Inc/app_cfg_sched.h
+	Application/Inc/AH/app_ah_cfg.h Application/Inc/Config/app_cfg_sched.h
 
 $(TEST_BUILD)/test_ah_tcp: $(TEST_AH_TCP_SRCS)
 	@mkdir -p $(dir $@)
@@ -1178,7 +1235,7 @@ $(TEST_BUILD)/test_rls: $(TEST_RLS_SRCS) Application/Src/RLS/app_rls_cmd.c \
 
 # 用例 TU-include 了 app_rls_pic.c（不在 SRCS 里），必须单挂依赖。
 $(TEST_BUILD)/test_rls_pic: $(TEST_RLS_PIC_SRCS) Application/Src/RLS/app_rls_pic.c \
-	Application/Inc/RLS/app_rls_pic.h Application/Inc/app_cfg_sched.h \
+	Application/Inc/RLS/app_rls_pic.h Application/Inc/Config/app_cfg_sched.h \
 	Device/Inc/IO/dev_key.h Device/Inc/Storage/dev_cfg_record.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_RLS_PIC_SRCS) $(TEST_LDFLAGS)
@@ -1186,7 +1243,7 @@ $(TEST_BUILD)/test_rls_pic: $(TEST_RLS_PIC_SRCS) Application/Src/RLS/app_rls_pic
 $(TEST_BUILD)/test_gzzh: $(TEST_GZZH_SRCS) \
 	Application/Inc/GZZH/app_gzzh.h Application/Inc/GZZH/app_gzzh_cmd.h \
 	Application/Inc/Render/app_render.h Application/Inc/Render/app_screen.h \
-	Application/Inc/IAP/app_iap_cfg.h
+	Application/Inc/Config/app_flash_cfg.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_GZZH_SRCS) $(TEST_LDFLAGS)
 
@@ -1194,14 +1251,14 @@ $(TEST_BUILD)/test_p25rls: $(TEST_P25RLS_SRCS) \
 	Application/Inc/P25RLS/app_p25rls.h Application/Inc/P25RLS/app_p25rls_cmd.h \
 	Application/Inc/P25RLS/app_p25rls_pic.h \
 	Application/Inc/Render/app_render.h Application/Inc/Render/app_screen.h \
-	Application/Inc/IAP/app_iap_cfg.h Application/Inc/app_light_sensor.h
+	Application/Inc/Config/app_flash_cfg.h Application/Inc/app_light_sensor.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_P25RLS_SRCS) $(TEST_LDFLAGS)
 
 # 用例 TU-include 了 app_p25rls_pic.c（不在 SRCS 里），必须单挂依赖 ——
 # 否则改了被 TU-include 的生产文件，测试不重编，跑的是旧二进制。
 $(TEST_BUILD)/test_p25rls_pic: $(TEST_P25RLS_PIC_SRCS) Application/Src/P25RLS/app_p25rls_pic.c \
-	Application/Inc/P25RLS/app_p25rls_pic.h Application/Inc/app_cfg_sched.h \
+	Application/Inc/P25RLS/app_p25rls_pic.h Application/Inc/Config/app_cfg_sched.h \
 	Device/Inc/Storage/dev_cfg_record.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_P25RLS_PIC_SRCS) $(TEST_LDFLAGS)
@@ -1222,21 +1279,52 @@ $(TEST_BUILD)/test_p15_mapping: $(TEST_P15MAP_SRCS) \
 # trigger recompilation and "it builds" refers to a stale binary.
 -include $(OBJ_ALL:.o=.d)
 
-$(TEST_BUILD)/test_iap_cfg: $(TEST_IAP_CFG_SRCS)
+$(TEST_BUILD)/test_fcty_cmd: $(TEST_FCTY_CMD_SRCS) \
+	Application/Inc/FCTY/app_fcty.h Application/Inc/FCTY/app_fcty_cmd.h \
+	Application/Inc/FCTY/app_fcty_factory_cmd.h \
+	Application/Inc/Factory/app_factory_svc.h Application/Inc/Config/app_flash_cfg.h
 	@mkdir -p $(dir $@)
-	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_IAP_CFG_SRCS) $(TEST_LDFLAGS)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_FCTY_CMD_SRCS) $(TEST_LDFLAGS)
 
-$(TEST_BUILD)/test_iap_cfg: Application/Src/IAP/app_iap_cfg.c
+$(TEST_BUILD)/test_fcty_loop: $(TEST_FCTY_LOOP_SRCS) \
+	Application/Src/FCTY/app_fcty.c Application/Inc/FCTY/app_fcty.h \
+	Application/Inc/FCTY/app_fcty_cmd.h Application/Inc/FCTY/app_fcty_factory_cmd.h \
+	Application/Inc/Factory/app_factory_svc.h Application/Inc/Config/app_flash_cfg.h \
+	Application/Inc/app_dispatch.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_FCTY_LOOP_SRCS) $(TEST_LDFLAGS)
 
-# 用例 TU-include 了 app_iap_cmd.c（为覆盖 static 的 _iap_cmd_report_ip），
+$(TEST_BUILD)/test_factory_cfg: $(TEST_FACTORY_CFG_SRCS) \
+	Application/Src/Factory/app_factory_cfg.c Application/Inc/Factory/app_factory_cfg.h \
+	Application/Inc/Factory/app_factory_svc.h Application/Inc/Config/app_flash_cfg.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_FACTORY_CFG_SRCS) $(TEST_LDFLAGS)
+
+$(TEST_BUILD)/test_factory_test: $(TEST_FACTORY_TEST_SRCS) \
+	Application/Src/Factory/app_factory_test.c Application/Inc/Factory/app_factory_test.h \
+	Application/Inc/Factory/app_factory_svc.h Application/Inc/Factory/app_factory_cfg.h \
+	Application/Inc/Render/app_screen.h Application/Inc/Render/app_render.h \
+	Device/Inc/Display/dev_display.h Device/Inc/IO/dev_key.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_FACTORY_TEST_SRCS) $(TEST_LDFLAGS)
+
+$(TEST_BUILD)/test_flash_cfg: $(TEST_FLASH_CFG_SRCS)
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_FLASH_CFG_SRCS) $(TEST_LDFLAGS)
+
+$(TEST_BUILD)/test_flash_cfg: Application/Src/Config/app_flash_cfg.c
+
+$(TEST_BUILD)/test_flash_cfg: Application/Inc/Config/app_flash_cfg.h
+
+# 用例 TU-include 了 app_fcty_cmd.c（为覆盖 static 的 _fcty_cmd_report_ip），
 # 同样必须单独挂依赖，否则改了它测试不重编、跑的是旧二进制。
-$(TEST_BUILD)/test_iap_cfg: Application/Src/IAP/app_iap_cmd.c
+$(TEST_BUILD)/test_flash_cfg: Application/Src/FCTY/app_fcty_cmd.c
 
 $(TEST_BUILD)/test_ldi_0ah: $(TEST_LDI_0AH_SRCS)
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(TEST_LDI_0AH_SRCS) $(TEST_LDFLAGS)
 
-$(TEST_BUILD)/test_ldi_0ah: Application/Src/LDI/app_ldi_cfg.c Application/Src/IAP/app_iap_cfg.c \
+$(TEST_BUILD)/test_ldi_0ah: Application/Src/LDI/app_ldi_cfg.c Application/Src/Config/app_flash_cfg.c \
                            Application/Src/LDI/app_ldi_cmd.c Application/Inc/LDI/app_fold.h
 
 $(TEST_BUILD)/test_isr_preinit: $(TEST_ISR_PREINIT_SRCS)

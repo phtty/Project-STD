@@ -68,6 +68,7 @@ static void brightness_reset(void)
     stub_reset();
     s_oe_enabled          = true;
     s_bright_level        = 0;
+    s_max_level           = 7U;
     s_bright_pending_flag = false;
 }
 
@@ -257,6 +258,77 @@ static void case_take_pending_consumed_once(void)
     CHECK_MSG(lvl == 5, "第二次未取走时不应改写输出参数，实际 %u", (unsigned)lvl);
 }
 
+/** @brief 最大亮度钳住固定档位；上限提高后恢复原期望值（档位没有被改写） */
+static void case_max_clamps_and_restores_desired(void)
+{
+    TEST_BEGIN("最大亮度 4：设 6 → 硬件 4；上限回 7 → 硬件恢复 6");
+
+    brightness_reset();
+    app_screen_set_max_brightness(4);
+    app_screen_set_brightness(6);
+
+    CHECK_MSG(s_bright_level == 6,
+              "期望值应保留 6（上限只夹紧施加值），实际 %u", (unsigned)s_bright_level);
+    CHECK_MSG(s_set_level == 4 && app_screen_get_brightness() == 4,
+              "上限 4 下设置 6 应施加 4，实际施加 %u / 读回 %u",
+              (unsigned)s_set_level, (unsigned)app_screen_get_brightness());
+
+    uint8_t lvl = 0xFF;
+    CHECK_MSG(app_screen_brightness_take_pending(&lvl) && lvl == 4,
+              "待下发应为夹紧后的 4，实际 %u", (unsigned)lvl);
+
+    app_screen_set_max_brightness(7);
+    CHECK_MSG(s_set_level == 6 && app_screen_get_brightness() == 6,
+              "上限提高后应恢复期望值 6，实际施加 %u / 读回 %u",
+              (unsigned)s_set_level, (unsigned)app_screen_get_brightness());
+    CHECK_MSG(app_screen_brightness_take_pending(&lvl) && lvl == 6,
+              "上限变化应置待下发 6，实际 %u", (unsigned)lvl);
+}
+
+/** @brief 最大亮度与 OE 门控组合：关屏时仍为 0，上限变化不得破坏关屏缓存语义 */
+static void case_max_respects_oe_gate(void)
+{
+    TEST_BEGIN("最大亮度与关屏门控：关屏硬件 0、开屏恢复到 min(期望, 上限)");
+
+    brightness_reset();
+    app_screen_set_brightness(5);
+    app_screen_oe_disable();
+    app_screen_set_max_brightness(3);
+
+    CHECK_MSG(app_screen_get_brightness() == 0,
+              "关屏期间改上限硬件仍应为 0，实际 %u", (unsigned)app_screen_get_brightness());
+    CHECK_MSG(s_bright_level == 5, "关屏期间期望值应保持 5，实际 %u", (unsigned)s_bright_level);
+
+    uint8_t lvl = 0xFF;
+    CHECK_MSG(app_screen_brightness_take_pending(&lvl) && lvl == 0,
+              "关屏时待下发仍应为有效值 0，实际 %u", (unsigned)lvl);
+
+    app_screen_oe_enable();
+    CHECK_MSG(app_screen_get_brightness() == 3,
+              "开屏应恢复到 min(5,3)=3，实际 %u", (unsigned)app_screen_get_brightness());
+}
+
+/** @brief 最大亮度 >7 钳到 7；上限 0 使有效亮度恒 0（不改变 OE 状态） */
+static void case_max_bounds(void)
+{
+    TEST_BEGIN("最大亮度越界：>7 钳到 7，0 使有效亮度恒 0 且 OE 不变");
+
+    brightness_reset();
+    app_screen_set_max_brightness(9);
+    CHECK_MSG(app_screen_get_max_brightness() == 7,
+              "上限 9 应钳到 7，实际 %u", (unsigned)app_screen_get_max_brightness());
+
+    app_screen_set_brightness(6);
+    app_screen_set_max_brightness(0);
+    CHECK_MSG(app_screen_get_brightness() == 0,
+              "上限 0 时硬件亮度必须为 0，实际 %u", (unsigned)app_screen_get_brightness());
+    CHECK_MSG(app_screen_is_oe_enabled(), "改亮度上限不应改变 OE 开关状态");
+
+    uint8_t lvl = 0xFF;
+    CHECK_MSG(app_screen_brightness_take_pending(&lvl) && lvl == 0,
+              "上限 0 时待下发应为 0，实际 %u", (unsigned)lvl);
+}
+
 /* ================================================================ */
 
 int main(void)
@@ -272,6 +344,9 @@ int main(void)
     case_restore_on_oe_enable();
     case_repeat_off_idempotent();
     case_take_pending_consumed_once();
+    case_max_clamps_and_restores_desired();
+    case_max_respects_oe_gate();
+    case_max_bounds();
 
     printf("\n通过 %d，失败 %d\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

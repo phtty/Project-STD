@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "app_iap_cfg.h"
+#include "app_flash_cfg.h"
 #include "app_render.h"
 #include "app_screen.h"
 
@@ -306,7 +306,7 @@ static void _gzzh_cmd_set_ip(app_ccb_t *ccb, const uint8_t *payload, uint16_t pa
                       (unsigned)net_cfg->gw[2], (unsigned)net_cfg->gw[3], (unsigned)port,
                       (unsigned)GZZH_REPORT_IP_BYTES);
 
-    app_flash_iap_update_net_cfg(net_cfg->ip, net_cfg->mask, net_cfg->gw, port);
+    app_flash_cfg_update_net_cfg(net_cfg->ip, net_cfg->mask, net_cfg->gw, port);
 
     printf("[gzzh] 设置 IP %u.%u.%u.%u / %u.%u.%u.%u / %u.%u.%u.%u 端口 %u：已写入记录，重启后生效\n",
            (unsigned)net_cfg->ip[0], (unsigned)net_cfg->ip[1], (unsigned)net_cfg->ip[2],

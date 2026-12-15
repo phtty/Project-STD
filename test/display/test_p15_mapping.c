@@ -1,6 +1,6 @@
 /**
  * @file    test_p15_mapping.c
- * @brief   P15 64×8 静态扫描：像素 → BSRR 位流，必须逐位等于老 lamp_scan
+ * @brief   P15 64×8 静态扫描：像素 → BSRR 位流，必须逐位等于老 lamp_scan（RG 双色）
  *
  * **为什么需要这个测试**：老工程 `P15_flip_BarBoard_BB/USER/TIMER/timer.c` 的
  * `lamp_scan()` 是这块屏**唯一上过机**的时序依据（字节 47→0、每字节 MSB 先出、
@@ -9,10 +9,10 @@
  * 错了的唯一表现是屏上镜像/串位，得装箱上电才看得见。
  *
  * 所以这里把**老实现当参照模型**（oracle）：
- *   1) 按老 `displayDataUpdata()` 的规则（含它的 LED_Color 枚举顺序、行 0/行 1
- *      的两种位序、左右半屏的字节列方向）把 pixel_map 组回老 fixBuf（32×48 字节）；
- *   2) 按老 `lamp_scan()` 的发送顺序（字节 47→0、每个字节 bit7 先出）展开成
- *      32 通道 × 384 步的位流。
+ *   1) 按老 `displayDataUpdata()` 的规则（行 0/行 1 的两种位序、左右半屏的
+ *      字节列方向、RG 双色的 4 字节/列布局）把 pixel_map 组回老 fixBuf（32×32 字节）；
+ *   2) 按老 `lamp_scan()` 的发送顺序（字节 31→0、每个字节 bit7 先出）展开成
+ *      32 通道 × 256 步的位流。
  *
  * 被测侧跑的是**生产驱动本体**（TU-include，不改写、不替换）：从它预计算的
  * BSRR 表里，**按老 lamp_scan 的引脚顺序**逐位反解，与参照位流逐位比对。
@@ -24,11 +24,11 @@
  * 覆盖：
  *   · 几何/虚表/初始化注册；
  *   · 32 路引脚逐一对照（含"同一 (端口,位) 不得被两路共用"）；
- *   · 全黑 / 全白 / 三原色：位流 + 点亮的位数（与位置无关的不变量）；
- *   · 四角/边界单点：一个像素只能点亮 1 位（白 3 位）—— 老代码的
+ *   · 全黑 / 全白 / 原色：位流 + 点亮的位数（与位置无关的不变量）；
+ *   · 四角/边界单点：一个像素只能点亮 1 位（黄/白 2 位）—— 老代码的
  *     "同一引脚写两次 / 越界读到邻区"都会让这个数不对；
  *   · 8 帧确定性随机图：逐位对照；
- *   · `scan` 一帧 384 个 CLK、`set_row` 把 A~D 拉低。
+ *   · `scan` 一帧 256 个 CLK、`set_row` 把 A~D 拉低。
  *
  * 本套件在 3833024 与 5006048 两种构建下**都会跑**：包含路径固定换成
  * `test/stubs/host_p15/` 的替身头，与 `BOARD` 宏无关（被测的是 5006048 的驱动源码）。
@@ -79,8 +79,8 @@ void dev_display_register(dev_display_t *dev)
  *  参照模型（oracle）—— 老工程的 displayDataUpdata + lamp_scan
  * ================================================================ */
 
-#define LEGACY_CH_BYTES 48U /**< 老 fixBuf 每个通道的字节数 */
-#define LEGACY_STEPS    384U /**< 每通道发送位数 = 48 × 8 */
+#define LEGACY_CH_BYTES 32U /**< 老 fixBuf 每个通道的字节数 */
+#define LEGACY_STEPS    256U /**< 每通道发送位数 = 32 × 8 */
 
 /** @brief 参照引脚表：老 lamp_scan 的通道 → (端口, 位)
  *
@@ -122,27 +122,7 @@ static const oracle_pin_t s_oracle_pins[32] = {
     {ORACLE_PG, LED_CH42_Pin},
 };
 
-/** @brief 新颜色编码（bit0=R / bit1=G / bit2=B）→ 老工程的 LED_Color 枚举值
- *
- *  **两套枚举顺序不同**：老工程是 black=0, green=1, red=2, yellow=3, white=4,
- *  blue=5, purple=6, cyan=7。参照侧必须走这道翻译，否则红绿会整屏互换 ——
- *  这正是"照抄老代码"最容易带进来的坑。 */
-static uint8_t _legacy_color_code(uint8_t rgb)
-{
-    static const uint8_t map[8] = {
-        0, /* 0 全灭 → black */
-        2, /* 1 R    → red */
-        1, /* 2 G    → green */
-        3, /* 3 R+G  → yellow */
-        5, /* 4 B    → blue */
-        6, /* 5 R+B  → purple */
-        7, /* 6 G+B  → cyan */
-        4, /* 7 全亮 → white */
-    };
-    return map[rgb & 7U];
-}
-
-/** @brief 参照侧：按老 displayDataUpdata 的规则把 pixel_map 组回 fixBuf */
+/** @brief 参照侧：按老 displayDataUpdata 的规则把 pixel_map 组回 fixBuf（RG 双色） */
 static void _legacy_fixbuf(const uint8_t *map, uint8_t fix[32][LEGACY_CH_BYTES])
 {
     memset(fix, 0, 32U * LEGACY_CH_BYTES);
@@ -158,28 +138,14 @@ static void _legacy_fixbuf(const uint8_t *map, uint8_t fix[32][LEGACY_CH_BYTES])
             /* 老代码的位序：行 0 是 0x80 >> (x%8)，行 1 是 1 << (x%8) */
             const uint8_t mask = row ? (uint8_t)(1U << (x & 7U)) : (uint8_t)(0x80U >> (x & 7U));
 
-            /* 老 switch：枚举值 → R/G/B 三位 */
-            uint8_t bits = 0U;
-            switch (_legacy_color_code(rgb)) {
-                case 2: bits = 1U; break; /* red */
-                case 1: bits = 2U; break; /* green */
-                case 5: bits = 4U; break; /* blue */
-                case 3: bits = 3U; break; /* yellow */
-                case 6: bits = 5U; break; /* purple */
-                case 7: bits = 6U; break; /* cyan */
-                case 4: bits = 7U; break; /* white */
-                default: bits = 0U; break; /* black */
-            }
-
-            for (uint8_t c = 0; c < 3U; c++) {
-                if ((bits >> c) & 1U)
-                    fix[ch][6U * g + 2U * c + row] |= mask;
-            }
+            /* 老 fixBuf 每列 4 字节：R0,R1,G0,G1；RG 双色模组只取 R/G 位 */
+            if ((rgb & 1U) != 0U) fix[ch][4U * g + row] |= mask;
+            if ((rgb & 2U) != 0U) fix[ch][4U * g + 2U + row] |= mask;
         }
     }
 }
 
-/** @brief 参照位流：老 lamp_scan 第 step 位（字节 47→0、bit7→bit0） */
+/** @brief 参照位流：老 lamp_scan 第 step 位（字节 31→0、bit7→bit0） */
 static uint8_t _legacy_bit(const uint8_t fix[32][LEGACY_CH_BYTES], uint8_t ch, uint16_t step)
 {
     const uint8_t i = (uint8_t)((LEGACY_CH_BYTES - 1U) - step / 8U);
@@ -223,8 +189,8 @@ static frame_result_t _compare_frame(const uint8_t *map, bool report)
 
     _legacy_fixbuf(map, fix);
 
-    memcpy(s_p15_dev.base.pixel_map, map, 128U * 32U);
-    _p15_prepare(&s_p15_dev.base); /* 生产驱动本体 */
+    memcpy(s_p15.base.pixel_map, map, 128U * 32U);
+    _prepare(&s_p15.base); /* 生产驱动本体 */
 
     for (uint8_t ch = 0; ch < 32U; ch++) {
         const uint8_t  port = s_oracle_pins[ch].port;
@@ -255,13 +221,13 @@ static frame_result_t _compare_frame(const uint8_t *map, bool report)
     return r;
 }
 
-/** @brief 一帧里按颜色应点亮的位数（与位置无关的不变量） */
+/** @brief 一帧里按颜色应点亮的位数（与位置无关的不变量；RG 双色忽略蓝位） */
 static unsigned _expected_ones(const uint8_t *map)
 {
     unsigned n = 0;
     for (uint16_t i = 0; i < 128U * 32U; i++) {
         const uint8_t v = (uint8_t)(map[i] & 7U);
-        n += (unsigned)(v & 1U) + (unsigned)((v >> 1) & 1U) + (unsigned)((v >> 2) & 1U);
+        n += (unsigned)(v & 1U) + (unsigned)((v >> 1) & 1U);
     }
     return n;
 }
@@ -308,9 +274,9 @@ static void case_init_and_geometry(void)
 
     dev_p15_64x8_1000001090_init();
 
-    const dev_display_t *d = &s_p15_dev.base;
+    const dev_display_t *d = &s_p15.base;
 
-    CHECK_MSG(s_registered == &s_p15_dev.base, "初始化没有把本实例注册为活动显示");
+    CHECK_MSG(s_registered == &s_p15.base, "初始化没有把本实例注册为活动显示");
     CHECK_MSG(d->ops != NULL && d->ops->prepare != NULL && d->ops->scan != NULL &&
                   d->ops->set_row != NULL,
               "ops 虚表不完整");
@@ -364,38 +330,42 @@ static void case_all_black(void)
     CHECK_MSG(r.ones == 0U, "全黑应 0 位点亮，实际 %u", r.ones);
 }
 
-/** @brief 全白：每路 384 位全亮，共 12288 位 */
+/** @brief 全白（R+G）：每路 256 位全亮，共 8192 位 */
 static void case_all_white(void)
 {
-    TEST_BEGIN("全白：32 × 384 = 12288 位全亮");
+    TEST_BEGIN("全白：32 × 256 = 8192 位全亮");
 
     const frame_result_t r = _compare_fill(7, true);
 
     CHECK_MSG(r.mismatches == 0U && r.undriven == 0U, "位流不一致 %u 处、未驱动 %u 处",
               r.mismatches, r.undriven);
-    CHECK_MSG(r.ones == 32U * 384U, "全白应 12288 位点亮，实际 %u", r.ones);
+    CHECK_MSG(r.ones == 32U * 256U, "全白应 8192 位点亮，实际 %u", r.ones);
 }
 
-/** @brief 三原色：各应点亮 4096 位，且位流与参照一致（抓红绿枚举互换） */
+/** @brief 原色：红/绿各 4096 位、黄 8192 位、蓝被 RG 模组忽略 */
 static void case_primary_colors(void)
 {
-    TEST_BEGIN("三原色：红/绿/蓝各 4096 位");
+    TEST_BEGIN("原色：红/绿各 4096 位、黄 8192 位、蓝 0 位");
 
     const frame_result_t red   = _compare_fill(1, true);
     const frame_result_t green = _compare_fill(2, true);
+    const frame_result_t yellow = _compare_fill(3, true);
     const frame_result_t blue  = _compare_fill(4, true);
 
-    CHECK_MSG(red.mismatches == 0U && green.mismatches == 0U && blue.mismatches == 0U,
-              "位流不一致：红 %u、绿 %u、蓝 %u", red.mismatches, green.mismatches,
-              blue.mismatches);
-    CHECK_MSG(red.ones == 128U * 32U && green.ones == 128U * 32U && blue.ones == 128U * 32U,
-              "点亮位数：红 %u、绿 %u、蓝 %u（各应为 4096）", red.ones, green.ones, blue.ones);
+    CHECK_MSG(red.mismatches == 0U && green.mismatches == 0U && yellow.mismatches == 0U &&
+                  blue.mismatches == 0U,
+              "位流不一致：红 %u、绿 %u、黄 %u、蓝 %u", red.mismatches, green.mismatches,
+              yellow.mismatches, blue.mismatches);
+    CHECK_MSG(red.ones == 128U * 32U && green.ones == 128U * 32U &&
+                  yellow.ones == 128U * 32U * 2U && blue.ones == 0U,
+              "点亮位数：红 %u、绿 %u、黄 %u、蓝 %u（应为 4096/4096/8192/0）", red.ones,
+              green.ones, yellow.ones, blue.ones);
 }
 
-/** @brief 单像素：一个红点只亮 1 位、一个白点只亮 3 位（四角与左右半屏边界） */
+/** @brief 单像素：一个红点只亮 1 位、一个黄/白点只亮 2 位（四角与左右半屏边界） */
 static void case_corners(void)
 {
-    TEST_BEGIN("四角/边界单点：红 1 位、白 3 位");
+    TEST_BEGIN("四角/边界单点：红 1 位、白 2 位");
 
     static const uint16_t xs[] = {0, 63, 64, 127, 0, 64};
     static const uint16_t ys[] = {0, 0, 0, 31, 31, 31};
@@ -419,7 +389,7 @@ static void case_corners(void)
 
         map[(uint32_t)ys[k] * 128U + xs[k]] = 7U; /* 白 */
         const frame_result_t white = _compare_frame(map, true);
-        if (white.mismatches != 0U || white.undriven != 0U || white.ones != 3U) {
+        if (white.mismatches != 0U || white.undriven != 0U || white.ones != 2U) {
             if (bad == 0U) {
                 bad_x = xs[k];
                 bad_y = ys[k];
@@ -428,7 +398,7 @@ static void case_corners(void)
         }
     }
 
-    CHECK_MSG(bad == 0U, "%u 个单点用例不对（首个 x=%u y=%u；红应 1 位、白应 3 位）", bad,
+    CHECK_MSG(bad == 0U, "%u 个单点用例不对（首个 x=%u y=%u；红应 1 位、白应 2 位）", bad,
               (unsigned)bad_x, (unsigned)bad_y);
 }
 
@@ -458,26 +428,26 @@ static void case_random_frames(void)
     CHECK_MSG(bad == 0U, "%u/8 帧不一致（首个失败帧 %u，位流或点亮位数）", bad, bad_frame);
 }
 
-/** @brief scan 一帧发 384 个 CLK；set_row 把 A~D 拉低 */
+/** @brief scan 一帧发 256 个 CLK；set_row 把 A~D 拉低 */
 static void case_scan_and_set_row(void)
 {
-    TEST_BEGIN("scan/set_row：384 个 CLK、行地址恒低");
+    TEST_BEGIN("scan/set_row：256 个 CLK、行地址恒低");
 
     /* 先把 A~D 全置 1，确认 set_row 真的把它们写回 0（而不是"本来就没动过"） */
     g_p15_host_bit[5][15] = 1; /* A */
     g_p15_host_bit[5][14] = 1; /* B */
     g_p15_host_bit[6][1]  = 1; /* C */
     g_p15_host_bit[6][0]  = 1; /* D */
-    _p15_set_row(0);
+    _set_row(0);
 
     CHECK_MSG(g_p15_host_bit[5][15] == 0 && g_p15_host_bit[5][14] == 0 &&
                   g_p15_host_bit[6][1] == 0 && g_p15_host_bit[6][0] == 0,
               "set_row 之后 A~D 应全为 0");
 
     g_p15_host_clk_pulses = 0;
-    _p15_scan(&s_p15_dev.base, 0);
+    _scan(&s_p15.base, 0);
 
-    CHECK_MSG(g_p15_host_clk_pulses == 384U, "一帧应发 384 个 CLK，实际 %u",
+    CHECK_MSG(g_p15_host_clk_pulses == 256U, "一帧应发 256 个 CLK，实际 %u",
               (unsigned)g_p15_host_clk_pulses);
 }
 

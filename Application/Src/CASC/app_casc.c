@@ -69,7 +69,7 @@ void app_casc_claim_master(void)
 }
 #else
 
-/* ---- 队列与缓冲区（容量取法见 app_iap.c / app_rls.c 的同名注释）---- */
+/* ---- 队列与缓冲区（容量取法见 app_fcty.c / app_rls.c 的同名注释）---- */
 
 /* **本协议会发出的最长帧** = 一帧装下整块本卡位图（见 app_casc.h 的 CASC_FRAME_MAX）。
  * 它同时是 `pcb.payload_max`：框架据此拒收超长的帧，队列元素也因此有硬上界。 */
@@ -115,7 +115,7 @@ static const osMessageQueueAttr_t s_casc_queue_attr = {
 };
 
 /* 必须**严格大于**传输层单次最大写入（RS485 的 DMA 缓冲 2048）；
-   相等或更小会静默丢掉最后一字节 —— 见 app_iap.c 的说明。
+   相等或更小会静默丢掉最后一字节 —— 见 app_fcty.c 的说明。
  *
  * **取 4096 而不是够用就行的 2112**：`app_ccb_dispatch` 在"装不下"时的策略是
  * **丢旧留新**（整段 flush 再写），而它分不清"旧数据是半截帧"与"旧数据是一条完整
@@ -455,7 +455,7 @@ int32_t app_casc_broadcast_bright(uint8_t level)
  *
  *  当前 7 条命令（IMAGE / SET_ADDR / PING / PRESENT / SET_BRIGHT / ACK / NACK）
  *  都在这张表里。分派按 `msg->aux` 查表 ——
- *  与 app_iap.c 同一做法，**且必须先做范围检查再索引**（那里写着不检查就等于
+ *  与 app_fcty.c 同一做法，**且必须先做范围检查再索引**（那里写着不检查就等于
  *  给出一条可控的越界函数调用）。
  * ================================================================ */
 
