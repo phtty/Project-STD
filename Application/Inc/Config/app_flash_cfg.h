@@ -14,7 +14,7 @@
 #define ADDR_RECOVERY_APP   0x08008000 /**< Recovery 应用映像基址 */
 #define ADDR_MAIN_APP       0x08040000 /**< Main 应用映像基址 */
 
-#define APP_FLASH_CFG_MAGIC 0x0d000722 /**< 配置记录有效时的魔数（v2：52B，含工厂配置） */
+#define APP_FLASH_CFG_MAGIC 0x0d000721 /**< 配置记录有效时的魔数（v2：52B，含工厂配置；与 0x00 握手魔数统一） */
 
 /** @brief 工厂程序编码长度（10 个可见 ASCII 字符） */
 #define APP_FLASH_CFG_FACTORY_CODE_LEN (10U)
