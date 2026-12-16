@@ -33,6 +33,7 @@ typedef enum {
     APP_FCTY_RTN_CMD_22 = (uint32_t)0x0000b422U, /**< 设置最大亮度应答 */
     APP_FCTY_RTN_CMD_23 = (uint32_t)0x0000b423U, /**< 设置工厂测试模式应答 */
     APP_FCTY_RTN_CMD_24 = (uint32_t)0x0000b424U, /**< 写入程序编码应答 */
+    APP_FCTY_RTN_CMD_25 = (uint32_t)0x0000b425U, /**< 读取程序编码应答 */
 } app_fcty_rtn_cmd_t;
 
 /** @brief FCTY 命令处理函数指针

@@ -8,7 +8,7 @@
  *          → s_fcty_msg_queue → 真 app_fcty_task → 真命令层 → app_ccb_send_to → 抓包。
  *
  * 覆盖：分片到达 / 粘包 / 伪头与坏 CRC 重同步 / seq=0x5A 半帧 / RS485 与 UDP 来源区分 /
- * 升级子集 0x00~0x05 / 工厂子集 0x20~0x24 / 内部 0x4C 命令只在 RS485 生效 /
+ * 升级子集 0x00~0x05 / 工厂子集 0x20~0x25 / 内部 0x4C 命令只在 RS485 生效 /
  * 接收事件监听的控制类命令过滤。
  *
  * 手法：TU-include 生产 app_fcty.c（拿到 static 的 _fcty_module_init 与任务队列），
@@ -251,6 +251,7 @@ typedef struct {
     int max_calls;
     int mode_calls;
     int code_calls;
+    int code_get_calls;
     uint8_t brightness_mode;
     uint8_t brightness_level;
     uint8_t max_level;
@@ -258,6 +259,7 @@ typedef struct {
     uint8_t test_param;
     uint8_t effective;
     char code[APP_FACTORY_CODE_LEN + 1U];
+    char code_read[APP_FACTORY_CODE_LEN + 1U];
 } fake_svc_t;
 
 static fake_svc_t s_fake;
@@ -266,6 +268,7 @@ static void fake_reset(void)
 {
     memset(&s_fake, 0, sizeof(s_fake));
     s_fake.effective = 4U;
+    memcpy(s_fake.code_read, APP_FACTORY_CODE_DEFAULT, APP_FACTORY_CODE_LEN + 1U);
 }
 
 static app_factory_status_t fake_set_brightness(uint8_t mode, uint8_t level, uint8_t *effective)
@@ -303,6 +306,13 @@ static app_factory_status_t fake_write_program_code(const char code[APP_FACTORY_
     return APP_FACTORY_STATUS_OK;
 }
 
+static app_factory_status_t fake_get_program_code(char code[APP_FACTORY_CODE_LEN + 1U])
+{
+    s_fake.code_get_calls++;
+    memcpy(code, s_fake.code_read, APP_FACTORY_CODE_LEN + 1U);
+    return APP_FACTORY_STATUS_OK;
+}
+
 static void fake_trigger_test(void) { s_fake.trigger_calls++; }
 
 static uint8_t fake_get_brightness(void) { return s_fake.effective; }
@@ -312,6 +322,7 @@ static const app_factory_svc_ops_t s_fake_ops = {
     .set_max_brightness = fake_set_max_brightness,
     .set_test_mode      = fake_set_test_mode,
     .write_program_code = fake_write_program_code,
+    .get_program_code   = fake_get_program_code,
     .trigger_test       = fake_trigger_test,
     .get_brightness     = fake_get_brightness,
 };
@@ -496,10 +507,10 @@ static void case_wire_report_status(void)
     CHECK_MSG(resp_ok(0, 0x31U, APP_FCTY_RTN_CMD_03, 8U, exp), "0x03 状态应答载荷不符");
 }
 
-/** @brief 升级子集非业务命令：0x04 回“状态不允许”；0x05/保留 0x0C/未分配 0x25 静默丢弃 */
+/** @brief 升级子集非业务命令：0x04 回“状态不允许”；0x05/保留 0x0C/未分配 0x26 静默丢弃 */
 static void case_wire_upgrade_status_and_silence(void)
 {
-    TEST_BEGIN("原始字节收发：0x04 状态不允许，0x05/0x0C/0x25 静默");
+    TEST_BEGIN("原始字节收发：0x04 状态不允许，0x05/0x0C/0x26 静默");
     cap_reset();
     uint16_t n = wire_build(s_wire, 0x41U, 0x00004B04U, 0U, NULL);
     feed_bytes(&s_rs485_ccb, s_wire, n);
@@ -519,9 +530,9 @@ static void case_wire_upgrade_status_and_silence(void)
     CHECK_MSG(cap_quiet(150U), "0x0C 旧命令应静默（已迁到 0x20）");
 
     cap_reset();
-    n = wire_build(s_wire, 0x44U, 0x00004B25U, 0U, NULL);
+    n = wire_build(s_wire, 0x44U, 0x00004B26U, 0U, NULL);
     feed_bytes(&s_rs485_ccb, s_wire, n);
-    CHECK_MSG(cap_quiet(150U), "未分配功能号 0x25 应静默");
+    CHECK_MSG(cap_quiet(150U), "未分配功能号 0x26 应静默");
 }
 
 /** @brief 0x02 强制改 IP 在 main app 只回广播空回执，不写任何配置（避免抢配置协议的所有权） */
@@ -639,10 +650,10 @@ static void case_wire_factory_brightness(void)
               s_fake.max_level);
 }
 
-/** @brief 0x23 测试模式与 0x24 程序编码：模式/颜色逐字节解包，10 字节编码按高字节在前还原 */
+/** @brief 0x23 测试模式与 0x24/0x25 程序编码：模式/颜色逐字节解包，10 字节编码按高字节在前还原 */
 static void case_wire_factory_mode_and_code(void)
 {
-    TEST_BEGIN("原始字节收发：0x23 测试模式 / 0x24 程序编码（解包还原）");
+    TEST_BEGIN("原始字节收发：0x23 测试模式 / 0x24 写程序编码 / 0x25 读程序编码");
     fake_install();
     const uint32_t req23[2] = {1U, 2U};
     cap_reset();
@@ -663,6 +674,15 @@ static void case_wire_factory_mode_and_code(void)
     CHECK_MSG(resp_ok(0, 0x72U, APP_FCTY_RTN_CMD_24, 1U, st), "0x24 应回 status=0");
     CHECK_MSG(s_fake.code_calls == 1 && strcmp(s_fake.code, "9210D09E40") == 0,
               "0x24 编码还原不符（得到 '%s'）", s_fake.code);
+
+    memcpy(s_fake.code_read, "9210D09E40", APP_FACTORY_CODE_LEN + 1U);
+    const uint32_t exp25[4] = {0U, 0x39323130U, 0x44303945U, 0x34300000U};
+    cap_reset();
+    n = wire_build(s_wire, 0x73U, 0x00004B25U, 0U, NULL);
+    feed_bytes(&s_rs485_ccb, s_wire, n);
+    CHECK_MSG(cap_wait(1, 2000), "0x25 无应答");
+    CHECK_MSG(resp_ok(0, 0x73U, APP_FCTY_RTN_CMD_25, 4U, exp25), "0x25 读取程序编码应答不符");
+    CHECK_MSG(s_fake.code_get_calls == 1, "0x25 应调用读取服务一次");
 }
 
 /** @brief 工厂命令线上校验失败时回 INVALID 且不触碰服务实现（零副作用） */

@@ -2,7 +2,7 @@
 
 /**
  * @file    app_fcty_factory_cmd.h
- * @brief   FCTY 工厂测试子集命令分派（0x20~0x24）
+ * @brief   FCTY 工厂测试子集命令分派（0x20~0x25）
  */
 
 #include "app_fcty.h"
@@ -10,8 +10,8 @@
 /** @brief 工厂测试子集起始功能号 */
 #define APP_FCTY_FACTORY_CMD_BASE (0x20U)
 
-/** @brief 工厂测试子集已实现命令数（0x20~0x24） */
-#define APP_FCTY_FACTORY_CMD_COUNT (5U)
+/** @brief 工厂测试子集已实现命令数（0x20~0x25） */
+#define APP_FCTY_FACTORY_CMD_COUNT (6U)
 
 /** @brief 工厂测试子集命令分派
  *  @param ccb   来源通道

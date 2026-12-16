@@ -50,6 +50,13 @@ static app_factory_status_t _factory_ctrl_write_program_code(const char code[APP
                                                   : APP_FACTORY_STATUS_FAIL;
 }
 
+static app_factory_status_t _factory_ctrl_get_program_code(char code[APP_FACTORY_CODE_LEN + 1U])
+{
+    if (code == NULL) return APP_FACTORY_STATUS_FAIL;
+    app_factory_cfg_get_program_code(code);
+    return APP_FACTORY_STATUS_OK;
+}
+
 static void _factory_ctrl_trigger_test(void)
 {
     app_factory_test_trigger();
@@ -65,6 +72,7 @@ static const app_factory_svc_ops_t s_factory_ctrl_ops = {
     .set_max_brightness = _factory_ctrl_set_max_brightness,
     .set_test_mode      = _factory_ctrl_set_test_mode,
     .write_program_code = _factory_ctrl_write_program_code,
+    .get_program_code   = _factory_ctrl_get_program_code,
     .trigger_test       = _factory_ctrl_trigger_test,
     .get_brightness     = _factory_ctrl_get_brightness,
 };

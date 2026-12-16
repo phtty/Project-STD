@@ -2,8 +2,8 @@
  * @file    test_fcty_cmd.c
  * @brief   FCTY 工厂测试协议族命令层 host 单测
  *
- * 覆盖：功能号分片路由（升级 0x00~0x0F / 工厂 0x20~0x24 / 其余忽略）、
- * 0x20 触发 TEST、0x21 亮度、0x22 最大亮度、0x23 测试模式、0x24 程序编码的
+ * 覆盖：功能号分片路由（升级 0x00~0x0F / 工厂 0x20~0x25 / 其余忽略）、
+ * 0x20 触发 TEST、0x21 亮度、0x22 最大亮度、0x23 测试模式、0x24/0x25 程序编码的
  * 线上校验与应答格式，以及协议层只通过 `app_factory_svc` 抽象访问业务实现。
  *
  * 手法：编译真实生产 TU `app_fcty_cmd.c`、`app_fcty_factory_cmd.c` 与
@@ -171,6 +171,8 @@ typedef struct {
 
     int                  write_code_calls;
     char                 code[APP_FACTORY_CODE_LEN + 1U];
+    int                  get_code_calls;
+    char                 code_return[APP_FACTORY_CODE_LEN + 1U];
 
     int                  trigger_calls;
     int                  get_brightness_calls;
@@ -183,6 +185,7 @@ static void fake_reset(void)
     memset(&s_fake, 0, sizeof(s_fake));
     s_fake.next_status = APP_FACTORY_STATUS_OK;
     s_fake.effective   = 4U;
+    memcpy(s_fake.code_return, APP_FACTORY_CODE_DEFAULT, APP_FACTORY_CODE_LEN + 1U);
 }
 
 static app_factory_status_t fake_set_brightness(uint8_t mode, uint8_t level, uint8_t *effective)
@@ -218,6 +221,13 @@ static app_factory_status_t fake_write_program_code(const char code[APP_FACTORY_
     return s_fake.next_status;
 }
 
+static app_factory_status_t fake_get_program_code(char code[APP_FACTORY_CODE_LEN + 1U])
+{
+    s_fake.get_code_calls++;
+    memcpy(code, s_fake.code_return, APP_FACTORY_CODE_LEN + 1U);
+    return s_fake.next_status;
+}
+
 static void fake_trigger_test(void) { s_fake.trigger_calls++; }
 
 static uint8_t fake_get_brightness(void)
@@ -231,6 +241,7 @@ static const app_factory_svc_ops_t s_fake_ops = {
     .set_max_brightness = fake_set_max_brightness,
     .set_test_mode      = fake_set_test_mode,
     .write_program_code = fake_write_program_code,
+    .get_program_code   = fake_get_program_code,
     .trigger_test       = fake_trigger_test,
     .get_brightness     = fake_get_brightness,
 };
@@ -539,7 +550,47 @@ static void case_write_program_code_bounds(void)
     }
 }
 
-/** @brief 功能号分片路由：升级 0x00 可达、0x0C/0x25/0x30 被忽略、0x10~0x1F 不分配 */
+/** @brief 0x25 读取程序编码：无载荷请求，应答 [status, w0, w1, w2] */
+static void case_read_program_code(void)
+{
+    TEST_BEGIN("0x25 读程序编码：高字节在前打包 + status；坏长度/服务失败处理");
+
+    fake_reset();
+    app_factory_svc_register(&s_fake_ops);
+    memcpy(s_fake.code_return, "9210D09E40", APP_FACTORY_CODE_LEN + 1U);
+    resp_reset();
+
+    dispatch(build_frame(0x25U, 0U));
+
+    CHECK_MSG(s_fake.get_code_calls == 1, "应调用服务一次，实际 %d", s_fake.get_code_calls);
+    CHECK_MSG(s_resp_calls == 1 && s_resp_cmd == APP_FCTY_RTN_CMD_25 && s_resp_len == 4U &&
+                  s_resp_seq == 0x12345678U,
+              "应答应为 0xB425 [status,w0,w1,w2]");
+    CHECK_MSG(s_resp_data[0] == 0U && s_resp_data[1] == 0x39323130U &&
+                  s_resp_data[2] == 0x44303945U && s_resp_data[3] == 0x34300000U,
+              "0x25 编码打包不符：[%08X %08X %08X %08X]", (unsigned)s_resp_data[0],
+              (unsigned)s_resp_data[1], (unsigned)s_resp_data[2], (unsigned)s_resp_data[3]);
+
+    /* 非 0 长度 → INVALID，不调用服务 */
+    fake_reset();
+    resp_reset();
+    dispatch(build_frame(0x25U, 1U));
+    CHECK_MSG(s_resp_calls == 1 && s_resp_data[0] == APP_FACTORY_STATUS_INVALID &&
+                  s_resp_data[1] == 0U && s_resp_data[2] == 0U && s_resp_data[3] == 0U,
+              "0x25 非 0 长度应回 status=3 且编码清零");
+    CHECK_MSG(s_fake.get_code_calls == 0, "0x25 长度非法不得调用服务");
+
+    /* 服务返回失败 → 透传 status，编码清零 */
+    fake_reset();
+    s_fake.next_status = APP_FACTORY_STATUS_FAIL;
+    resp_reset();
+    dispatch(build_frame(0x25U, 0U));
+    CHECK_MSG(s_resp_calls == 1 && s_resp_data[0] == APP_FACTORY_STATUS_FAIL &&
+                  s_resp_data[1] == 0U && s_resp_data[2] == 0U && s_resp_data[3] == 0U,
+              "0x25 服务失败应回 status=1 且编码清零");
+}
+
+/** @brief 功能号分片路由：升级 0x00 可达、0x0C/0x26/0x30 被忽略、0x10~0x1F 不分配 */
 static void case_namespace_routing(void)
 {
     TEST_BEGIN("功能号分片路由：升级/工厂/保留区间互不串扰");
@@ -564,7 +615,7 @@ static void case_namespace_routing(void)
     CHECK_MSG(s_resp_calls == 0 && s_fake.trigger_calls == 0,
               "0x0C 不应答、也不应触发 TEST");
 
-    static const uint8_t ignored[] = {0x10U, 0x1FU, 0x25U, 0x2FU, 0x30U};
+    static const uint8_t ignored[] = {0x10U, 0x1FU, 0x26U, 0x2FU, 0x30U};
     for (uint32_t i = 0; i < sizeof(ignored); i++) {
         resp_reset();
         dispatch(build_frame(ignored[i], 0U));
@@ -614,6 +665,12 @@ static void case_service_missing(void)
               "0x24 无服务应回 status=1");
 
     resp_reset();
+    dispatch(build_frame(0x25U, 0U));
+    CHECK_MSG(s_resp_calls == 1 && s_resp_len == 4U && s_resp_data[0] == APP_FACTORY_STATUS_FAIL &&
+                  s_resp_data[1] == 0U && s_resp_data[2] == 0U && s_resp_data[3] == 0U,
+              "0x25 无服务应回 status=1 且编码清零");
+
+    resp_reset();
     dispatch(build_frame(0x20U, 0U));
     CHECK_MSG(s_resp_calls == 1 && s_resp_cmd == APP_FCTY_RTN_CMD_20 && s_resp_len == 0U,
               "0x20 无服务仍应安全回空载荷 ACK");
@@ -630,6 +687,7 @@ int main(void)
     case_set_test_mode();
     case_write_program_code();
     case_write_program_code_bounds();
+    case_read_program_code();
     case_namespace_routing();
     case_service_missing();
 

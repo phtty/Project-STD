@@ -66,6 +66,11 @@ typedef struct {
      *  @return 执行状态（落盘失败为 FAIL 且原值不变） */
     app_factory_status_t (*write_program_code)(const char code[APP_FACTORY_CODE_LEN]);
 
+    /** @brief 读取当前程序编码
+     *  @param[out] code 10 字节可显示 ASCII + NUL 结尾（至少 11 字节缓冲）
+     *  @return 执行状态 */
+    app_factory_status_t (*get_program_code)(char code[APP_FACTORY_CODE_LEN + 1U]);
+
     /** @brief 远程注入一次 TEST 按键事件 */
     void (*trigger_test)(void);
 

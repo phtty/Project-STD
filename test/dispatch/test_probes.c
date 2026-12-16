@@ -271,7 +271,7 @@ static void test_fcty_control_cmd(void)
 {
     TEST_BEGIN("FCTY 控制类命令分类");
 
-    for (uint32_t fn = 0x20U; fn <= 0x24U; fn++)
+    for (uint32_t fn = 0x20U; fn <= 0x25U; fn++)
         CHECK_MSG(app_fcty_is_control_cmd(0x00004B00U | fn),
                   "工厂命令 0x%02X 应抑制接收监听", (unsigned)fn);
 

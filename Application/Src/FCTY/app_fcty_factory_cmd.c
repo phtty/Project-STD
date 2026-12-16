@@ -1,6 +1,6 @@
 /**
  * @file    app_fcty_factory_cmd.c
- * @brief   FCTY 工厂测试子集命令处理（0x20~0x24）
+ * @brief   FCTY 工厂测试子集命令处理（0x20~0x25）
  *
  * 本模块只做线上帧校验/应答与调用抽象服务接口 `app_factory_svc`，不认识具体
  * 渲染、光感、工厂测试任务或持久化实现 —— 具体由应用层组合根注入。
@@ -172,6 +172,42 @@ static void _fcty_cmd_factory_write_program_code(app_ccb_t *ccb, app_fcty_frame_
     _factory_cmd_send_status(ccb, frame->seq, APP_FCTY_RTN_CMD_24, status);
 }
 
+/** @brief 0x25: 读取程序编码（无载荷；应答 [status, w0, w1, w2]） */
+static void _fcty_cmd_factory_read_program_code(app_ccb_t *ccb, app_fcty_frame_t *frame)
+{
+    const app_factory_svc_ops_t *svc = app_factory_svc_get();
+    app_factory_status_t status     = APP_FACTORY_STATUS_OK;
+    uint32_t data[4]                = {0U, 0U, 0U, 0U};
+
+    if (frame->len != 0U) {
+        status = APP_FACTORY_STATUS_INVALID;
+    } else if (svc == NULL || svc->get_program_code == NULL) {
+        status = _factory_cmd_service_status();
+    } else {
+        char code[APP_FACTORY_CODE_LEN + 1U] = {0};
+        status = svc->get_program_code(code);
+        if (status == APP_FACTORY_STATUS_OK) {
+            if (!_factory_cmd_code_valid(code)) {
+                status = APP_FACTORY_STATUS_FAIL;
+            } else {
+                data[1] = ((uint32_t)(uint8_t)code[0] << 24) |
+                          ((uint32_t)(uint8_t)code[1] << 16) |
+                          ((uint32_t)(uint8_t)code[2] << 8) |
+                          (uint32_t)(uint8_t)code[3];
+                data[2] = ((uint32_t)(uint8_t)code[4] << 24) |
+                          ((uint32_t)(uint8_t)code[5] << 16) |
+                          ((uint32_t)(uint8_t)code[6] << 8) |
+                          (uint32_t)(uint8_t)code[7];
+                data[3] = ((uint32_t)(uint8_t)code[8] << 24) |
+                          ((uint32_t)(uint8_t)code[9] << 16);
+            }
+        }
+    }
+
+    data[0] = (uint32_t)status;
+    app_fcty_cmd_send_response(ccb, frame->seq, APP_FCTY_RTN_CMD_25, 4U, data);
+}
+
 /* ================================================================
  *  工厂测试子集命令表（按 0x20 起的功能号索引）
  * ================================================================ */
@@ -181,6 +217,7 @@ static const app_fcty_cmd_handler_fn_t s_factory_cmd_table[APP_FCTY_FACTORY_CMD_
     _fcty_cmd_factory_set_max_brightness, /* 0x22 */
     _fcty_cmd_factory_set_test_mode,      /* 0x23 */
     _fcty_cmd_factory_write_program_code, /* 0x24 */
+    _fcty_cmd_factory_read_program_code,  /* 0x25 */
 };
 
 void app_fcty_factory_cmd_dispatch(app_ccb_t *ccb, app_fcty_frame_t *frame)
